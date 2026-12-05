@@ -3,8 +3,8 @@ import { languages, t } from './i18n.mjs';
 import { emptyNeeds, needs, nodeName } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
-import { edgeName, routeFor, showPlace } from './place.mjs';
-import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, roomFromCorners, editorPhotoField } from './editor.mjs';
+import { edgeName, planPointPhotoMarker, routeFor, showPlace } from './place.mjs';
+import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, roomFromCorners, editorPhotoField, selectedPointPhoto } from './editor.mjs';
 import { checks, profilePage, modalBody } from './account.mjs';
 import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink } from './ui.mjs';
 
@@ -554,8 +554,24 @@ function photoItem(plan, group, id) {
 }
 
 function refreshEditorPhoto(group, item) {
-  const field = app.querySelector('[data-editor-photo-field][data-photo-group="' + group + '"][data-id="' + CSS.escape(item.id) + '"]');
+  const id = CSS.escape(item.id);
+  const field = app.querySelector('[data-editor-photo-field][data-photo-group="' + group + '"][data-id="' + id + '"]');
   if (field) field.outerHTML = editorPhotoField(state.lang, group, item);
+  if (group === 'nodes') {
+    const toolbar = app.querySelector('[data-selected-point-photo][data-id="' + id + '"]');
+    if (toolbar) {
+      const focused = toolbar.contains(document.activeElement);
+      toolbar.outerHTML = selectedPointPhoto(state.lang, item);
+      if (focused) app.querySelector('[data-action="editor-pick-point-photo"][data-id="' + id + '"]')?.focus({ preventScroll: true });
+    }
+    const canvas = app.querySelector('[data-plan-position="points"]');
+    const marker = canvas?.querySelector('.plan-node-camera[data-id="' + id + '"]');
+    if (marker) marker.remove();
+    if (item.photo) {
+      const point = canvas?.querySelector('[data-action="editor-point"][data-value="' + id + '"]');
+      point?.insertAdjacentHTML('afterend', planPointPhotoMarker(state.lang, item));
+    }
+  }
   const undo = app.querySelector('[data-action="editor-undo"]');
   if (undo) undo.disabled = false;
 }
@@ -589,6 +605,10 @@ async function changeEditorPhoto(input) {
 
 async function action(name, button) {
   const data = button.dataset;
+  if (name === 'editor-pick-point-photo') {
+    app.querySelector('[data-editor-photo][data-photo-group="nodes"][data-id="' + CSS.escape(data.id) + '"]')?.click();
+    return;
+  }
   if (name === 'editor-remove-photo' && state.draft) {
     const { photoGroup: group, id } = data;
     const item = photoItem(state.draft.plan, group, id);
@@ -821,6 +841,7 @@ app.addEventListener('pointerdown', event => {
   editorDrag = {
     element, canvas, draft, shape, room, pointerId: event.pointerId, origin: planPosition(event, canvas),
     x: event.clientX, y: event.clientY, moved: false,
+    photo: !room ? canvas.querySelector('.plan-node-camera[data-id="' + escaped + '"]') : null,
     outgoing: canvas.querySelectorAll('[data-line-from="' + escaped + '"]'),
     incoming: canvas.querySelectorAll('[data-line-to="' + escaped + '"]')
   };
@@ -842,6 +863,11 @@ app.addEventListener('pointermove', event => {
   const { x, y } = dragPosition(drag, event);
   drag.element.style.left = x + '%';
   drag.element.style.top = y + '%';
+  if (drag.photo) {
+    drag.photo.style.left = x + '%';
+    drag.photo.style.top = Math.max(7, Math.min(93, y)) + '%';
+    drag.photo.classList.toggle('camera-left', x > 82);
+  }
   for (const line of drag.outgoing) { line.setAttribute('x1', x * 10); line.setAttribute('y1', y * 6); }
   for (const line of drag.incoming) { line.setAttribute('x2', x * 10); line.setAttribute('y2', y * 6); }
 });

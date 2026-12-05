@@ -45,6 +45,17 @@ export function editorPhotoField(lang, group, item) {
       tx(lang, 'removePlanPhoto') + '</button>' : '') + '</div>';
 }
 
+export function selectedPointPhoto(lang, point) {
+  if (!point) return '';
+  const id = esc(point.id);
+  return '<div class="selected-point-photo" data-selected-point-photo data-id="' + id + '">' +
+    '<strong>' + esc(nodeName(point, lang)) + '</strong><div class="plan-photo-actions">' +
+    '<button type="button" class="button secondary" data-action="editor-pick-point-photo" data-id="' + id + '">' +
+    icon('camera', 17) + tx(lang, point.photo ? 'replacePointPhoto' : 'attachPointPhoto') + '</button>' +
+    (point.photo ? '<button type="button" class="button secondary" data-action="view-plan-photo" data-photo-group="nodes" data-id="' +
+      id + '">' + tx(lang, 'openPlanPhoto') + '</button>' : '') + '</div></div>';
+}
+
 export function roomFromCorners(first, second) {
   const x = Math.min(first.x, second.x), y = Math.min(first.y, second.y);
   const width = Math.abs(first.x - second.x), height = Math.abs(first.y - second.y);
@@ -144,6 +155,7 @@ export function showEditor({ lang, place, draft, user }) {
   const outcome = checking ? routeFor({ ...place, plan }, { from, to }, editor.testNeeds ? user?.needs || emptyNeeds : emptyNeeds) : {};
   const inspector = checking ? checkEditor(lang, draft, outcome, from, to, user?.needs) :
     editor.mode === 'passages' ? passageEditor(lang, draft) : shapeEditor(lang, draft, editor.mode === 'rooms');
+  const selectedPoint = editor.mode === 'points' && plan.nodes.find(node => node.id === editor.focusId && node.floor === floor.id);
   return '<a class="text-back" href="' + placeLink(place.id) + '">' + icon('back', 19) + lx(lang, place.title) +
     '</a><div class="editor-title"><h1>' + tx(lang, 'draft') + '</h1><button class="button primary" form="publication-form">' +
     icon('check', 18) + tx(lang, 'publish') + '</button></div><div class="editor-layout"><section class="surface editor-panel editor-workspace">' +
@@ -155,6 +167,7 @@ export function showEditor({ lang, place, draft, user }) {
     '</select></label>' + editorButton(lang, 'editor-floor-add', 'addFloor', '', { disabled: plan.floors.length >= 5 }) +
     editorButton(lang, 'editor-undo', 'editorUndo', '', { disabled: !draft.history.length }) + '</div>' +
     planDiagram(lang, plan, floor, { editor, from, to, ...outcome }) +
+    selectedPointPhoto(lang, selectedPoint) +
     '<details class="editor-settings">' + '<summary>' + tx(lang, 'editorFloorSettings') + '</summary>' +
     '<label><span>' + tx(lang, 'floorName') + '</span><input id="editor-floor-label" value="' + lx(lang, floor.label) + '" maxlength="70"></label>' +
     '<label><span>' + tx(lang, 'floorImage') + '</span><input id="editor-floor-file" type="file" accept="image/png,image/jpeg,image/webp">' +

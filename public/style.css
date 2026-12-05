@@ -217,8 +217,11 @@ button.plan-node::before { content: ''; position: absolute; inset: -7px; }
 .plan-node-label.on-focus { visibility: hidden; }
 button.plan-node:is(:focus-visible, :hover) .plan-node-label { visibility: visible; }
 .plan-node:is(:hover, :focus-within) { z-index: 4; }
-.plan-node-camera { position: absolute; bottom: -8px; right: -9px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
-  background: var(--surface); color: var(--accent); border: 1px solid currentColor; pointer-events: none; }
+.plan-node-camera { position: absolute; z-index: 3; transform: translate(17px,-50%); display: grid; place-items: center;
+  width: 32px; height: 32px; padding: 0; border-radius: 50%; background: var(--surface); color: var(--accent); border: 1px solid currentColor; }
+.plan-node-camera.camera-left { transform: translate(calc(-100% - 17px),-50%); }
+.plan-node-camera::before { content: ''; position: absolute; inset: -6px -3px; }
+.plan-node-camera:is(:hover, :focus-visible) { z-index: 5; background: var(--mint-bg); }
 .plan-room { position: absolute; z-index: 0; display: grid; place-items: center; overflow: hidden; min-width: 0; padding: 1px; border: 1px solid var(--accent);
   border-radius: 4px; background: color-mix(in srgb, var(--mint-bg) 83%, transparent); color: var(--text); text-align: center;
   font-size: clamp(.67rem, 1.5vw, .9rem); font-weight: 800; line-height: 1.15; }
@@ -269,6 +272,10 @@ button.plan-room { touch-action: none; cursor: grab; }
 .plan-photo-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .plan-photo-link { white-space: normal; min-height: 38px; }
 .editor-photo-field { display: grid; gap: 6px; width: 100%; justify-items: start; }
+.selected-point-photo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+  margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); }
+.selected-point-photo strong { overflow-wrap: anywhere; }
+.selected-point-photo .plan-photo-actions { margin: 0; }
 .plan-photo-preview { width: min(100%, 180px); }
 .dialog[data-plan-photo-modal] { width: min(820px, calc(100% - 25px)); }
 .plan-photo-full { display: block; margin-top: 12px; width: 100%; max-height: calc(100dvh - 130px); object-fit: contain; border-radius: 8px; }

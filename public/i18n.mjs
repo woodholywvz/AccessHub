@@ -268,6 +268,8 @@ const words = {
   currentPointPhoto: ['Фото текущей точки', 'Қазіргі нүктенің фотосы', 'Current point photo'],
   nextPointPhoto: ['Фото следующей точки', 'Келесі нүктенің фотосы', 'Next point photo'],
   openPlanPhoto: ['Открыть фото', 'Фотоны ашу', 'Open photo'],
+  attachPointPhoto: ['Прикрепить фото', 'Фото тіркеу', 'Attach photo'],
+  replacePointPhoto: ['Заменить фото', 'Фотоны ауыстыру', 'Replace photo'],
   removePlanPhoto: ['Убрать фото', 'Фотоны алып тастау', 'Remove photo'],
   planPhotoReady: ['Фото добавлено к черновику.', 'Фото нобайға қосылды.', 'Photo added to the draft.'],
   planPhotoFormats: ['JPG, PNG, WebP до 20 МБ. HEIC, если его открывает браузер.', 'JPG, PNG, WebP, 20 МБ дейін. Браузер ашатын болса, HEIC те жарайды.', 'JPG, PNG, or WebP up to 20 MB. HEIC if supported by your browser.'],

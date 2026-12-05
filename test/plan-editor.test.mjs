@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { publication } from '../server/validation.mjs';
-import { checkpoint, draftFor, roomFromCorners, undoPlan } from '../public/editor.mjs';
+import { checkpoint, draftFor, roomFromCorners, selectedPointPhoto, undoPlan } from '../public/editor.mjs';
+import { planPointPhotoMarker } from '../public/place.mjs';
 
 const legacy = { floors: [{ id: 'floor', label: 'Floor one' }], nodes: [], edges: [] };
 
@@ -34,4 +35,13 @@ test('validates optional photos for individual points and passages', () => {
   assert.equal(result.nodes[1].photo, '');
   assert.equal(result.edges[0].photo, photo);
   assert.throws(() => publication({ plan: { ...plan, edges: [{ ...plan.edges[0], photo: 'https://example.test/photo.png' }] } }), { code: 'badImage' });
+});
+
+test('targets the selected point for upload and only marks points with photos', () => {
+  const point = { id: 'outside-entrance', x: 15, y: 25, name: 'Main entrance' };
+  assert.match(selectedPointPhoto('en', point), /data-action="editor-pick-point-photo" data-id="outside-entrance"/);
+  assert.equal(planPointPhotoMarker('en', point), '');
+  const pictured = { ...point, photo: '/api/place/1234/nodes/outside-entrance/photo' };
+  assert.match(planPointPhotoMarker('en', pictured), /data-action="view-plan-photo" data-photo-group="nodes" data-id="outside-entrance"/);
+  assert.match(selectedPointPhoto('en', pictured), /Replace photo/);
 });

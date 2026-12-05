@@ -18,6 +18,14 @@ function demoLayout() {
     '<path d="M81 454h243m135 0h200m135 0h119M370 247v177m109-177v32m195-32v183m120-182v44m-714-59h242" class="plan-detail"/>';
 }
 
+export function planPointPhotoMarker(lang, point) {
+  if (!point.photo) return '';
+  const label = t(lang, 'openPlanPhoto') + ' · ' + nodeName(point, lang);
+  return '<button type="button" class="plan-node-camera' + (point.x > 82 ? ' camera-left' : '') +
+    '" style="left:' + point.x + '%;top:' + Math.max(7, Math.min(93, point.y)) + '%" data-action="view-plan-photo" data-photo-group="nodes" data-id="' +
+    esc(point.id) + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + icon('camera', 15) + '</button>';
+}
+
 export function planDiagram(lang, plan, floor, { demo = false, route = null, from, to, next, blocked = new Set(), editor, pickDestination = false } = {}) {
   const points = plan.nodes.filter(node => node.floor === floor.id);
   const nodes = new Map(points.map(point => [point.id, point]));
@@ -65,9 +73,8 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
         (action ? ' type="button" data-action="' + action + '" data-value="' + esc(point.id) + '" aria-label="' + esc(nodeName(point, lang)) + '"' +
           (editor?.mode === 'points' ? ' aria-pressed="' + picked + '"' : '') : '') + '>' +
         (point.id === to ? '<span>B</span>' : point.id === from ? '<span>A</span>' : '') +
-        (!editor && point.photo ? '<span class="plan-node-camera" aria-hidden="true">' + icon('camera', 11) + '</span>' : '') +
         (labeled || action ? '<span class="plan-node-label' + (labeled ? '' : ' on-focus') + '">' + esc(nodeName(point, lang)) + '</span>' : '') +
-        '</' + tag + '>';
+        '</' + tag + '>' + (!editor || editor.mode === 'points' ? planPointPhotoMarker(lang, point) : '');
     }).join('') + '</div>';
 }
 
