@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { fail, plain } from '../server/validation.mjs';
+import { fail, plain, validEmail } from '../server/validation.mjs';
 
 const cookieName = '__Host-accesshub-session';
 const lifetime = 30 * 24 * 60 * 60;
@@ -55,12 +55,6 @@ export async function authInfo(env, auth) {
     authMethod: method,
     methods: status ? { password: !!status.password, chatgpt: !!status.linked || !user.id.startsWith(emailUserPrefix) } : null
   };
-}
-
-function validEmail(value) {
-  const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (email.length > 250 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('invalidEmail');
-  return email;
 }
 
 function validPassword(value, creating) {

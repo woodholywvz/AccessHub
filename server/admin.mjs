@@ -1,8 +1,7 @@
-import { fail } from './validation.mjs';
+import { fail, validEmail } from './validation.mjs';
 
 export async function grantAdmin(query, address) {
-  const email = typeof address === 'string' ? address.trim().toLowerCase() : '';
-  if (email.length > 250 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('invalidEmail');
+  const email = validEmail(address);
   const accounts = await query('SELECT id, is_admin FROM users WHERE email = ? COLLATE NOCASE LIMIT 2', email);
   if (!accounts.length) fail('adminAccountMissing', 404);
   if (accounts.length > 1) fail('adminAccountAmbiguous', 409);

@@ -4,6 +4,7 @@ import { findRoute, needs } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces } from '../server/catalog.mjs';
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
 import { grantAdmin } from '../server/admin.mjs';
+import { issueOrganizationCode, verifyOrganizationCode } from '../server/organization-claims.mjs';
 import { authenticate, authInfo, passwordAccount, registerChatGPT, addAccountPassword, linkChatGPT, logOut } from './authentication.mjs';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -127,6 +128,7 @@ async function placeData(place, env, user, forEditor) {
     ...(scope !== place.id ? { planScope: scope } : {}),
     hasOwner: !!own,
     claimRequired: !!env.ORG_PUBLISH_SECRET && !own && !isAdmin(user),
+    canIssueClaim: !!env.ORG_PUBLISH_SECRET && isAdmin(user) && !own && !place.demo,
     canEdit: !place.demo && (isAdmin(user) || user?.role === 'organization' && (!own || isOwner(own, user))),
     canModerate: canManage(record, user),
     reports: await reportList(env, scope, user, canManage(record, user))
@@ -162,19 +164,6 @@ async function catalogSearch(env, args, user) {
   };
 }
 
-async function verifyClaim(env, id, email, code) {
-  if (!env.ORG_PUBLISH_SECRET) return true;
-  if (typeof code !== 'string' || !/^[\w-]{43}$/.test(code.trim())) return false;
-  try {
-    const signature = Uint8Array.from(atob(code.trim().replace(/-/g, '+').replace(/_/g, '/') + '='), char => char.charCodeAt(0));
-    const secret = new TextEncoder().encode(env.ORG_PUBLISH_SECRET);
-    const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-    return crypto.subtle.verify('HMAC', key, signature, new TextEncoder().encode(id + '\n' + email.trim().toLowerCase()));
-  } catch {
-    return false;
-  }
-}
-
 async function storeImage(env, key, data) {
   const { bytes, type } = imageBytes(data);
   await env.BUCKET.put(key, bytes, { httpMetadata: { contentType: type } });
@@ -198,7 +187,7 @@ async function savePublication(request, env, context, id, lang, user) {
   const input = await readBody(request);
   const previous = await getPublication(env, id);
   if (previous && !canManage(previous, user)) fail('forbidden', 403);
-  if (!previous && !isAdmin(user) && !await verifyClaim(env, id, user.email, input.claim)) fail('badClaim', 403);
+  if (!previous && !isAdmin(user) && !verifyOrganizationCode(env.ORG_PUBLISH_SECRET, id, user.email, input.claim)) fail('badClaim', 403);
   if ((previous?.revision || 0) !== input.revision) fail('editConflict', 409);
 
   const oldFloors = new Map((previous ? JSON.parse(previous.data).plan.floors : []).map(floor => [floor.id, floor]));
@@ -291,7 +280,7 @@ async function api(request, env, context, url) {
   const { user } = auth;
   if (method === 'GET' && path === '/api/bootstrap') return json({
     ...await authInfo(env, auth), hosted: true,
-    mapKey: env.DGIS_MAP_KEY || '', catalog: !!env.DGIS_PLACES_KEY
+    mapKey: env.DGIS_MAP_KEY || '', catalog: !!env.DGIS_PLACES_KEY, organizationCodes: !!env.ORG_PUBLISH_SECRET
   });
   if (method === 'POST') {
     if (path === '/api/login' || path === '/api/register') {
@@ -306,6 +295,13 @@ async function api(request, env, context, url) {
       if (!isAdmin(user)) fail('forbidden', 403);
       const { email } = await readBody(request, 8_192);
       return json(await grantAdmin((query, value) => all(env, query, value), email));
+    }
+    if (path === '/api/admin/organization-codes') {
+      requireUser(user);
+      if (!isAdmin(user)) fail('forbidden', 403);
+      limitSearch(request);
+      return json(await issueOrganizationCode(await readBody(request, 8_192), env.ORG_PUBLISH_SECRET,
+        id => getPlace(id, query.get('lang'), keyFor(env)), id => getPublication(env, id)));
     }
   }
   if (method === 'PUT' && path === '/api/profile') return writeProfile(request, env, user);

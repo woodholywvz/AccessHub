@@ -8,6 +8,12 @@ export function plain(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
+export function validEmail(value) {
+  const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (email.length > 250 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('invalidEmail');
+  return email;
+}
+
 export function preferences(value) {
   const width = Number(value?.width || 0);
   if (!Number.isInteger(width) || (width !== 0 && (width < 40 || width > 300))) fail('badWidth');

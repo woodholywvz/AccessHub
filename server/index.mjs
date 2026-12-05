@@ -11,6 +11,7 @@ import { areaPoint, catalogId, getPlace, searchPlaces } from './catalog.mjs';
 import { fail, plain, preferences, image, publication } from './validation.mjs';
 import { grantAdmin } from './admin.mjs';
 import { validInvite } from './claims.mjs';
+import { issueOrganizationCode } from './organization-claims.mjs';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
 const dataPath = resolve(process.env.ACCESSHUB_DATA || fileURLToPath(new URL('../data/', import.meta.url)));
@@ -160,6 +161,7 @@ function localPlace(id, user, includeReports = true) {
     hasOwner: !!record,
     canEdit: !findDemo(id) && (admin || user?.role === 'organization' && (!record || owner)),
     claimRequired: !!process.env.ORG_PUBLISH_SECRET && !record && !admin,
+    canIssueClaim: !!process.env.ORG_PUBLISH_SECRET && admin && !record && !findDemo(id),
     canModerate: owner,
     ...(includeReports ? { reports: reportList(id, user, owner) } : {})
   };
@@ -249,7 +251,8 @@ async function api(req, res, url) {
   }
   const user = session(req);
   if (method === 'GET' && path === '/api/bootstrap') {
-    return json(res, { user: visitor(user), mapKey: process.env.DGIS_MAP_KEY || '', catalog: !!process.env.DGIS_PLACES_KEY });
+    return json(res, { user: visitor(user), mapKey: process.env.DGIS_MAP_KEY || '', catalog: !!process.env.DGIS_PLACES_KEY,
+      organizationCodes: !!process.env.ORG_PUBLISH_SECRET });
   }
   if (method === 'POST' && ['/api/register', '/api/login'].includes(path)) return account(req, res, path.endsWith('/register'));
   if (method === 'POST' && path === '/api/logout') {
@@ -263,6 +266,12 @@ async function api(req, res, url) {
     if (!user.is_admin) fail('forbidden', 403);
     const { email } = await body(req);
     return json(res, await grantAdmin((query, value) => db.prepare(query).all(value), email));
+  }
+  if (method === 'POST' && path === '/api/admin/organization-codes') {
+    requireUser(user);
+    if (!user.is_admin) fail('forbidden', 403);
+    return json(res, await issueOrganizationCode(await body(req), process.env.ORG_PUBLISH_SECRET,
+      id => getPlace(id, url.searchParams.get('lang')), published));
   }
   if (method === 'PUT' && path === '/api/profile') {
     requireUser(user);

@@ -216,7 +216,9 @@ export function showPlace(state) {
     (place.addressNote ? ' · ' + esc(place.addressNote) : '') + '</div>' + (place.description ? '<p>' + lx(lang, place.description) + '</p>' : '') +
     '</div><div class="place-quick-actions">' + (external ? '<a class="button secondary" href="' + esc(external) + '" target="_blank" rel="noopener">' +
     icon('external', 17) + tx(lang, 'open2GIS') + '</a>' : '') + (place.canEdit ? '<a class="button primary" href="' + editLink(place.id) + '">' +
-    icon('edit', 18) + tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') + '</div></section>' +
+    icon('edit', 18) + tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') +
+    (place.canIssueClaim ? '<button class="button secondary" data-action="issue-claim-code">' + tx(lang, 'issueClaimCode') + '</button>' : '') +
+    '</div></section>' +
     '<div class="place-jumps">' + (place.plan?.floors?.length ? jump('route-panel', 'route') : '') + jump('obstacles-panel', 'obstacles', count) +
     (place.type === 'building' ? jump('inside-panel', 'inBuilding') : '') + '</div>' + visitInfo(lang, place, requirements) +
     (place.demo ? notice(lang, 'demoPlaceHint') : place.planScope ? notice(lang, 'sharedBuildingPlan') : place.hasOwner ? notice(lang, 'providerOwner') : '') +

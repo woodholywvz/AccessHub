@@ -45,7 +45,7 @@ const state = {
   bookmarks: storedList('bookmarks').filter(place => place?.id), recent: storedList('recent').filter(item => typeof item === 'string'),
   guestNeeds: readRequirements(),
   user: null, identity: null, methods: null, hosted: !!document.querySelector('meta[name="accesshub-identity"]'),
-  mapKey: '', booted: false, place: null, detail: {}, draft: null, modal: null, error: ''
+  mapKey: '', organizationCodes: false, booted: false, place: null, detail: {}, draft: null, modal: null, error: ''
 };
 let toastTimer;
 let modalOpener;
@@ -422,6 +422,25 @@ async function action(name, button) {
       alertUser('chatGPTLinked');
       break;
     case 'about': openModal('about'); break;
+    case 'issue-claim-code':
+      if (state.user?.isAdmin && state.place?.canIssueClaim) openModal(name, { place: state.place });
+      break;
+    case 'copy-claim-code': {
+      const input = dialog.querySelector('[data-issued-code]');
+      if (!input?.value) break;
+      const status = dialog.querySelector('[data-code-status]');
+      try {
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText(input.value);
+          status.textContent = t(state.lang, 'claimCodeCopied');
+          break;
+        }
+      } catch {}
+      input.focus();
+      input.select();
+      status.textContent = t(state.lang, 'claimCodeSelected');
+      break;
+    }
     case 'modal-close':
       afterLogin = '';
       closeModal();
@@ -627,6 +646,11 @@ async function change(event) {
 document.addEventListener('change', event => change(event).catch(error => alertUser(error.message, true)));
 document.addEventListener('input', event => {
   const target = event.target;
+  if (target.name === 'email' && target.form?.dataset.form === 'issue-claim-code') {
+    const result = target.form.querySelector('.claim-code-result');
+    result.hidden = true;
+    result.querySelector('[data-issued-code]').value = '';
+  }
   if (target.hasAttribute('data-draft-description')) state.draft.description = target.value;
   if (target.name === 'claim' && target.form?.id === 'publication-form') state.draft.claim = target.value;
   if (target.name?.startsWith('feature-') && target.form?.id === 'publication-form') {
@@ -645,6 +669,19 @@ async function submit(form) {
     result.textContent = t(state.lang, granted ? 'adminGranted' : 'adminAlreadyGranted');
     result.hidden = false;
     if (granted) form.reset();
+    return;
+  }
+  if (kind === 'issue-claim-code') {
+    const { place } = state.modal;
+    const { email } = values;
+    const result = form.querySelector('.claim-code-result');
+    result.hidden = true;
+    const { code } = await api('admin/organization-codes?lang=' + state.lang, 'POST', { placeId: place.id, email });
+    if (!form.isConnected || form.elements.email.value !== email) return;
+    result.querySelector('[data-issued-code]').value = code;
+    result.querySelector('[data-code-status]').textContent = '';
+    result.hidden = false;
+    result.querySelector('[data-action="copy-claim-code"]').focus();
     return;
   }
   if (kind === 'search') return submitCatalog(values.q.trim());
@@ -769,6 +806,7 @@ readRoute();
 api('bootstrap').then(async result => {
   applyAuth(result);
   state.mapKey = result.mapKey;
+  state.organizationCodes = result.organizationCodes;
   state.booted = true;
   render();
   if (['place', 'edit'].includes(state.view)) await loadPlace();

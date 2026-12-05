@@ -1,16 +1,13 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { catalogId } from './catalog.mjs';
+import { signOrganizationCode, verifyOrganizationCode } from './organization-claims.mjs';
 
 export function invite(place, email) {
-  return createHmac('sha256', process.env.ORG_PUBLISH_SECRET)
-    .update(place + '\n' + email.trim().toLowerCase()).digest('base64url');
+  return signOrganizationCode(process.env.ORG_PUBLISH_SECRET, place, email);
 }
 
 export function validInvite(place, email, value) {
-  if (!process.env.ORG_PUBLISH_SECRET) return true;
-  if (typeof value !== 'string' || !/^[\w-]{43}$/.test(value)) return false;
-  return timingSafeEqual(Buffer.from(invite(place, email)), Buffer.from(value));
+  return verifyOrganizationCode(process.env.ORG_PUBLISH_SECRET, place, email, value);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

@@ -1,5 +1,5 @@
 import { needs } from './routing.mjs';
-import { tx, esc, icon, checked, errorSlot } from './ui.mjs';
+import { tx, esc, lx, icon, checked, errorSlot } from './ui.mjs';
 import { edgeName } from './place.mjs';
 
 export function checks(lang, values, keys, prefix = '') {
@@ -27,11 +27,13 @@ function accountMethods({ lang, hosted, methods, identity, user }) {
     tx(lang, methods.password ? 'linkChatGPTHint' : 'addPasswordHint') + '</p>' + control + '</section>';
 }
 
-function adminPanel(lang) {
+function adminPanel(lang, organizationCodes) {
   return '<form class="surface profile-form profile-admin" data-form="grant-admin"><h2>' + tx(lang, 'adminAccess') + '</h2><p>' +
     tx(lang, 'adminGrantHint') + '</p><label><span>' + tx(lang, 'adminRecipient') + '</span><input name="email" type="email" required ' +
     'maxlength="250" autocomplete="off" autocapitalize="none" spellcheck="false"></label>' + errorSlot() +
-    '<button class="button primary">' + tx(lang, 'adminGrant') + '</button><p class="admin-result" role="status" hidden></p></form>';
+    '<button class="button primary">' + tx(lang, 'adminGrant') + '</button><p class="admin-result" role="status" hidden></p></form>' +
+    (organizationCodes ? '<section class="surface profile-org"><h2>' + tx(lang, 'claimCodes') + '</h2><p>' +
+      tx(lang, 'claimCodesHelp') + '</p><a class="button secondary" href="#/">' + tx(lang, 'chooseClaimPlace') + '</a></section>' : '');
 }
 
 export function profilePage(state) {
@@ -52,7 +54,7 @@ export function profilePage(state) {
     '" maxlength="90" required autocomplete="name"></label><label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
     esc(user.needs.width || '') + '" aria-label="' + tx(lang, 'minWidth') + '" aria-describedby="width-hint"><small id="width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
     checks(lang, user.needs, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button></form>' +
-    (user.isAdmin ? adminPanel(lang) : '') + accountMethods(state) + (canManagePlaces ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
+    (user.isAdmin ? adminPanel(lang, state.organizationCodes) : '') + accountMethods(state) + (canManagePlaces ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
       '</p><a class="button secondary" href="#/map">' + icon('map', 18) + tx(lang, 'explore') + '</a></section>' : '') + '</div></div>';
 }
 
@@ -103,11 +105,25 @@ function report({ lang, place }) {
     '</small></label>' + errorSlot() + '<button class="button primary">' + tx(lang, 'send') + '</button></form>';
 }
 
+function organizationCode({ lang, modal }) {
+  const { place } = modal;
+  return '<h2 id="modal-title">' + tx(lang, 'issueClaimCode') + '</h2><p><strong>' + lx(lang, place.title) + '</strong>' +
+    (place.address ? '<br>' + lx(lang, place.address) : '') + '</p><p>' + tx(lang, 'issueClaimHelp') +
+    '</p><form data-form="issue-claim-code"><label><span>' + tx(lang, 'organizationEmail') +
+    '</span><input name="email" type="email" maxlength="250" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>' +
+    errorSlot() + '<button class="button primary">' + tx(lang, 'generateClaimCode') + '</button>' +
+    '<div class="claim-code-result" hidden><label><span>' + tx(lang, 'claimCode') +
+    '</span><input type="text" data-issued-code readonly autocomplete="off" spellcheck="false"></label>' +
+    '<button type="button" class="button secondary" data-action="copy-claim-code">' + tx(lang, 'copyClaimCode') +
+    '</button><p data-code-status role="status"></p></div></form>';
+}
+
 export function modalBody(state) {
   const { lang, modal } = state;
   const close = '<button type="button" class="icon-button modal-close" data-action="modal-close" aria-label="' + tx(lang, 'close') + '">' + icon('close', 20) + '</button>';
   const content = modal.type === 'about'
     ? '<h2 id="modal-title">' + tx(lang, 'about') + '</h2><p>' + tx(lang, 'aboutText') + '</p>'
-    : modal.type === 'report' ? report(state) : auth(state);
+    : modal.type === 'report' ? report(state)
+      : modal.type === 'issue-claim-code' ? organizationCode(state) : auth(state);
   return close + content;
 }
