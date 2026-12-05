@@ -27,7 +27,8 @@ const state = {
   theme: stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
   city: Object.hasOwn(cities, savedCity) ? savedCity : 'almaty',
   view: 'home', id: '', query: '', filter: 'all', search: emptyList(), inside: emptyList(),
-  user: null, mapKey: '', place: null, detail: {}, draft: null, modal: null, error: ''
+  user: null, identity: null, hosted: !!document.querySelector('meta[name="accesshub-identity"]'),
+  mapKey: '', place: null, detail: {}, draft: null, modal: null, error: ''
 };
 let toastTimer;
 let modalOpener;
@@ -117,6 +118,15 @@ function render({ refocus = true } = {}) {
 }
 
 function openModal(type, options = {}) {
+  if (state.hosted && ['login', 'register'].includes(type)) {
+    if (!state.identity) {
+      remember('onboarding-role', options.role || 'visitor');
+      window.top.location.href = '/signin-with-chatgpt?return_to=' + encodeURIComponent('/#/profile');
+      return;
+    }
+    type = 'register';
+    options.role ||= stored('onboarding-role', 'visitor');
+  }
   if (!dialog.open) modalOpener = document.activeElement;
   state.modal = { type, ...options };
   dialog.innerHTML = modalBody(state);
@@ -256,6 +266,10 @@ async function action(name, button) {
       else openModal('register', { role: 'organization' });
       break;
     case 'logout':
+      if (state.hosted) {
+        window.top.location.href = '/signout-with-chatgpt?return_to=%2F';
+        break;
+      }
       state.user = (await api('logout', 'POST')).user;
       state.filter = 'all';
       render();
@@ -477,6 +491,7 @@ setInterval(refreshReports, 25_000);
 readRoute();
 api('bootstrap').then(async result => {
   state.user = result.user;
+  state.identity = result.identity || null;
   state.mapKey = result.mapKey;
   render();
   if (['place', 'edit'].includes(state.view)) await loadPlace();

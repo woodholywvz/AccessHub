@@ -16,16 +16,28 @@ export function preferences(value) {
 
 export function image(value, required = false) {
   if (!value && !required) return '';
+  imageBytes(value);
+  return value;
+}
+
+export function imageBytes(value) {
   if (typeof value !== 'string' || value.length > 2_800_000) fail('badImage');
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   if (!match) fail('badImage');
-  const bytes = Buffer.from(match[2], 'base64');
+  let bytes;
+  try {
+    const raw = atob(match[2]);
+    bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  }
+  catch { fail('badImage'); }
   const type = match[1];
-  const signature = type === 'png' ? bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
-    : type === 'jpeg' ? bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))
-    : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+  const matches = (signature, offset = 0) => signature.every((byte, index) => bytes[index + offset] === byte);
+  const signature = type === 'png' ? matches([137, 80, 78, 71, 13, 10, 26, 10])
+    : type === 'jpeg' ? matches([255, 216, 255])
+    : matches([82, 73, 70, 70]) && matches([87, 69, 66, 80], 8);
   if (!signature || bytes.length < 24) fail('badImage');
-  return value;
+  return { bytes, type: 'image/' + type };
 }
 
 function identifier(value) {

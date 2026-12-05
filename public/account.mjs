@@ -7,10 +7,14 @@ export function checks(lang, values, keys, prefix = '') {
     '"' + checked(Array.isArray(values) ? values.includes(key) : values?.[key]) + '><span>' + tx(lang, key) + '</span></label>').join('') + '</div>';
 }
 
-export function profilePage({ lang, user }) {
+export function profilePage({ lang, user, hosted, identity }) {
   if (!user) return '<div class="surface auth-intro"><span class="place-icon mint">' + icon('user', 27) + '</span><h1>' +
-    tx(lang, 'accountTitle') + '</h1><p>' + tx(lang, 'signInIntro') + '</p><div class="inline-actions"><button class="button primary" data-action="login">' +
-    tx(lang, 'signIn') + '</button><button class="button secondary" data-action="register">' + tx(lang, 'register') + '</button></div></div>';
+    tx(lang, 'accountTitle') + '</h1><p>' + tx(lang, hosted && identity ? 'createProfileHint' : 'signInIntro') +
+    '</p><div class="inline-actions">' + (hosted ? (identity
+      ? '<button class="button primary" data-action="register">' + tx(lang, 'createProfile') + '</button>'
+      : '<a class="button primary" href="/signin-with-chatgpt?return_to=%2F%23%2Fprofile" target="_top">' + tx(lang, 'chatgptSignIn') + '</a>')
+      : '<button class="button primary" data-action="login">' + tx(lang, 'signIn') +
+      '</button><button class="button secondary" data-action="register">' + tx(lang, 'register') + '</button>') + '</div></div>';
   const organization = user.role === 'organization';
   return '<div class="profile-layout"><section class="surface account-summary"><span class="avatar big">' + esc(user.name[0]?.toUpperCase()) +
     '</span><h1>' + tx(lang, 'account') + '</h1><strong>' + esc(user.name) + '</strong><p>' + esc(user.email) +
@@ -24,19 +28,21 @@ export function profilePage({ lang, user }) {
       '</p><a class="button secondary" href="#/map">' + icon('map', 18) + tx(lang, 'explore') + '</a></section>' : '') + '</div></div>';
 }
 
-function auth({ lang, modal }) {
+function auth({ lang, modal, hosted, identity }) {
   const register = modal.type === 'register';
   const role = modal.role || 'visitor';
-  return '<h2 id="modal-title">' + tx(lang, register ? 'register' : 'signIn') + '</h2>' +
+  return '<h2 id="modal-title">' + tx(lang, hosted ? 'createProfile' : register ? 'register' : 'signIn') + '</h2>' +
     (!register ? '<p>' + tx(lang, 'signInIntro') + '</p>' : '') + '<form data-form="' + modal.type + '">' +
     (register ? '<fieldset class="role-options"><legend>' + tx(lang, 'role') + '</legend>' + ['visitor', 'organization'].map(value =>
       '<label><input type="radio" name="role" value="' + value + '"' + checked(role === value) + '><span><strong>' + tx(lang, value) +
       '</strong><small>' + tx(lang, value === 'visitor' ? 'visitorIntro' : 'orgIntro') + '</small></span></label>').join('') +
-      '</fieldset><label><span>' + tx(lang, 'orgName') + '</span><input name="name" required maxlength="90" autocomplete="name"></label>' : '') +
-    '<label><span>' + tx(lang, 'email') + '</span><input name="email" type="email" required maxlength="250" autocomplete="email"></label>' +
+      '</fieldset><label><span>' + tx(lang, 'orgName') + '</span><input name="name" value="' + esc(identity?.name) +
+      '" required maxlength="90" autocomplete="name"></label>' : '') +
+    (hosted ? '' : '<label><span>' + tx(lang, 'email') + '</span><input name="email" type="email" required maxlength="250" autocomplete="email"></label>' +
     '<label><span>' + tx(lang, 'password') + '</span><input name="password" type="password" required minlength="8" maxlength="128" autocomplete="' +
-    (register ? 'new-password' : 'current-password') + '"></label>' + errorSlot() + '<button class="button primary">' + tx(lang, register ? 'register' : 'signIn') +
-    '</button></form><button class="text-button" data-action="' + (register ? 'login' : 'register') + '">' + tx(lang, register ? 'signIn' : 'register') + '</button>';
+    (register ? 'new-password' : 'current-password') + '"></label>') + errorSlot() + '<button class="button primary">' +
+    tx(lang, hosted ? 'createProfile' : register ? 'register' : 'signIn') + '</button></form>' + (hosted ? '' :
+    '<button class="text-button" data-action="' + (register ? 'login' : 'register') + '">' + tx(lang, register ? 'signIn' : 'register') + '</button>');
 }
 
 function report({ lang, place }) {

@@ -23,13 +23,13 @@ export function normalize(item, fallbackBuilding = '') {
   };
 }
 
-async function catalog(endpoint, params) {
-  if (!process.env.DGIS_PLACES_KEY) throw providerError('catalogMissing');
+async function catalog(endpoint, params, key) {
+  if (!key) throw providerError('catalogMissing');
   const cacheKey = endpoint + JSON.stringify(params);
   const cached = cache.get(cacheKey);
   if (cached?.expires > Date.now()) return cached.value;
   const query = new URLSearchParams({
-    ...params, key: process.env.DGIS_PLACES_KEY, fields: 'items.point,items.address'
+    ...params, key, fields: 'items.point,items.address'
   });
   let data;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -52,23 +52,23 @@ async function catalog(endpoint, params) {
   return value;
 }
 
-export async function searchPlaces({ q = '', city, lang, building, page = 1 }) {
+export async function searchPlaces({ q = '', city, lang, building, page = 1, key = process.env.DGIS_PLACES_KEY }) {
   const [point, cityName] = cities[city] || cities.almaty;
   const options = { locale: locales[lang] || locales.ru, page, page_size: 10 };
   let pages;
   if (building) {
-    pages = [await catalog('', { ...options, type: 'branch', building_id: building, search_type: 'indoor', ...(q ? { q } : {}) })];
+    pages = [await catalog('', { ...options, type: 'branch', building_id: building, search_type: 'indoor', ...(q ? { q } : {}) }, key)];
   } else {
     const location = { q: q + ' ' + cityName, location: point };
-    pages = await Promise.all(['building', 'branch'].map(type => catalog('', { ...options, ...location, type })));
+    pages = await Promise.all(['building', 'branch'].map(type => catalog('', { ...options, ...location, type }, key)));
   }
   const items = pages.flatMap(result => result.items).map(item => normalize(item, building))
     .filter(item => catalogId(item.id) && (item.type === 'building' || item.buildingId));
   return { items, more: pages.some(result => result.total > page * options.page_size) };
 }
 
-export async function getPlace(id, lang) {
-  const result = await catalog('/byid', { id, locale: locales[lang] || locales.ru });
+export async function getPlace(id, lang, key = process.env.DGIS_PLACES_KEY) {
+  const result = await catalog('/byid', { id, locale: locales[lang] || locales.ru }, key);
   const item = result.items.find(item => ['building', 'branch'].includes(item.type));
   return item ? normalize(item) : null;
 }
