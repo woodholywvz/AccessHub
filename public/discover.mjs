@@ -62,7 +62,8 @@ function mapCard(state, places) {
   ].join('');
   return '<section class="map-card" aria-label="' + tx(lang, 'mapTitle') + '"><div class="map-stage" data-map-stage>' +
     '<div class="map-placeholder"><span class="map-placeholder-icon">' + icon('map', 26) + '</span><p class="map-status" role="status">' +
-    tx(lang, 'mapLoading') + '</p></div><div class="map-slot" data-map-slot></div><div class="map-controls">' + controls +
+    tx(lang, 'mapLoading') + '</p><a class="map-external" href="https://2gis.kz/' + esc(state.city) +
+    '" target="_blank" rel="noopener" hidden>' + tx(lang, 'open2GIS') + '</a></div><div class="map-slot" data-map-slot></div><div class="map-controls">' + controls +
     '</div><button type="button" class="button secondary map-search" data-action="search-area">' + icon('search', 17) + tx(lang, 'searchHere') + '</button>' +
     selection(lang, places.find(place => place.id === state.mapSelection)) + '</div></section>';
 }

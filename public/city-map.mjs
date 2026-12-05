@@ -2,170 +2,181 @@ import { cities } from './discover.mjs';
 import { t, local } from './i18n.mjs';
 import { icon, placeLink } from './ui.mjs';
 
+const leaflet = 'https://unpkg.com/leaflet@1.9.4/dist/';
+const tiles = 'https://tile0.maps.2gis.com/v2/tiles/online_sd/{z}/{x}/{y}.png?key=';
+const coordinates = ([lon, lat]) => [lat, lon];
 let sdkPromise;
-function sdk() {
-  if (window.mapgl?.Map) return Promise.resolve(window.mapgl);
-  if (!sdkPromise) sdkPromise = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://mapgl.2gis.com/api/js/v1';
-    const timeout = setTimeout(reject, 8500);
-    script.onload = () => {
+
+function loadAsset(element) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(failed, 8000);
+    function failed() {
       clearTimeout(timeout);
-      if (window.mapgl?.Map) resolve(window.mapgl);
-      else reject();
-    };
-    script.onerror = () => { clearTimeout(timeout); reject(); };
-    document.head.append(script);
+      element.remove();
+      reject(new Error('Could not load the map library'));
+    }
+    element.onload = () => { clearTimeout(timeout); resolve(); };
+    element.onerror = failed;
+    document.head.append(element);
   });
+}
+
+function sdk() {
+  if (!sdkPromise) {
+    const stylesheet = Object.assign(document.createElement('link'), {
+      rel: 'stylesheet', href: leaflet + 'leaflet.css', crossOrigin: 'anonymous',
+      integrity: 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
+    });
+    const script = Object.assign(document.createElement('script'), {
+      src: leaflet + 'leaflet.js', crossOrigin: 'anonymous',
+      integrity: 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
+    });
+    sdkPromise = Promise.all([loadAsset(stylesheet), loadAsset(script)]).then(() => window.L).catch(error => {
+      stylesheet.remove();
+      script.remove();
+      sdkPromise = null;
+      throw error;
+    });
+  }
   return sdkPromise;
 }
 
 export class CityMap {
   host = Object.assign(document.createElement('div'), { className: 'live-map' });
-  markers = [];
+  observer = new ResizeObserver(() => this.show());
   status = 'waiting';
   markerKey = '';
 
   connect(params) {
-    const slot = document.querySelector('[data-map-slot]');
-    if (!slot) {
-      if (this.map) this.camera = { city: this.city, center: this.map.getCenter(), zoom: this.map.getZoom() };
-      this.map?.destroy();
-      this.map = null;
-      this.markerKey = '';
-      this.markers = [];
-      this.status = this.status === 'failed' ? 'failed' : 'waiting';
-      this.slot = null;
+    this.observer.disconnect();
+    this.params = params;
+    this.slot = document.querySelector('[data-map-slot]');
+    if (!this.slot) {
+      if (this.map) this.camera = { city: this.city, center: this.map.getCenter(), zoom: this.map.getZoom(), resultKey: this.resultKey };
+      this.reset();
       return;
     }
-    this.slot = slot;
-    this.params = params;
-    slot.append(this.host);
-    if (!slot.getBoundingClientRect().width) return;
+    this.slot.append(this.host);
+    this.observer.observe(this.slot);
+    this.show();
+  }
+
+  show() {
+    if (!this.slot?.getBoundingClientRect().width) return;
+    this.feedback();
     if (this.map) {
+      this.map.invalidateSize({ pan: false });
       this.update();
       return;
     }
-    if (this.status === 'failed') return this.feedback();
-    if (!params.key) return this.feedback();
-    if (this.status === 'loading') return;
+    if (!this.params.key || this.status !== 'waiting') return;
     this.status = 'loading';
     const request = this.request = {};
-    sdk().then(sdk => {
-      if (this.request !== request || !this.slot?.isConnected) return;
-      if (!this.slot.getBoundingClientRect().width) { this.status = 'waiting'; return; }
-      this.sdk = sdk;
-      const remembered = this.camera?.city === this.params.city ? this.camera : null;
-      const map = new sdk.Map(this.host, {
-        center: remembered?.center || cities[this.params.city], zoom: remembered?.zoom || 14, key: this.params.key, lang: this.params.lang,
-        zoomControl: false, disableZoomOnScroll: true, defaultBackgroundColor: '#e9efe9'
-      });
-      this.map = map;
+    sdk().then(leaflet => {
+      if (this.request !== request) return;
+      if (!this.slot?.getBoundingClientRect().width) { this.status = 'waiting'; return; }
+      this.leaflet = leaflet;
       this.city = this.params.city;
-      const timeout = setTimeout(() => {
-        if (this.map === map && this.status !== 'ready') this.fail();
-      }, 8500);
-      map.once('idle', () => {
-        clearTimeout(timeout);
-        if (this.map !== map) return;
-        this.status = 'ready';
-        this.update();
+      const camera = this.camera?.city === this.city ? this.camera : null;
+      const map = this.map = leaflet.map(this.host, {
+        center: camera?.center || coordinates(cities[this.city]), zoom: camera?.zoom || 14,
+        minZoom: 4, maxZoom: 19, zoomControl: false, scrollWheelZoom: false
       });
-      map.once('styleloaderror', () => {
-        clearTimeout(timeout);
-        if (this.map === map) this.fail();
-      });
-      map.on('click', event => {
-        const id = String(event.targetData?.id ?? event.target?.id ?? '').split('_')[0];
-        if (/^\d{4,22}$/.test(id)) this.params.onSelection(id);
-      });
+      this.resultKey = camera?.resultKey || '';
+      map.attributionControl.setPrefix(false);
+      this.markers = leaflet.layerGroup().addTo(map);
       this.update();
+      const layer = leaflet.tileLayer(tiles + encodeURIComponent(this.params.key), {
+        maxZoom: 19, attribution: '<a href="https://2gis.kz/">© 2ГИС</a>'
+      });
+      this.loadTimeout = setTimeout(() => this.fail(), 10000);
+      layer.once('tileload', () => {
+        clearTimeout(this.loadTimeout);
+        this.status = 'ready';
+        this.feedback();
+      });
+      layer.on('load', () => { if (this.status === 'loading') this.fail(); });
+      layer.addTo(map);
     }).catch(() => {
-      if (this.request === request && this.slot?.isConnected) this.fail();
+      if (this.request === request) this.fail();
     });
   }
 
-  fail() {
-    this.map?.destroy();
+  reset() {
+    clearTimeout(this.loadTimeout);
+    this.request = null;
+    this.map?.remove();
     this.map = null;
+    this.markerKey = '';
+    this.resultKey = '';
+    this.status = 'waiting';
+  }
+
+  fail() {
+    this.reset();
     this.status = 'failed';
     this.feedback();
   }
 
   update() {
     const { city, lang, places, query, area, selection } = this.params;
+    this.host.setAttribute('aria-label', t(lang, 'mapTitle'));
     if (this.city !== city) {
-      this.map.setCenter(cities[city]);
-      this.map.setZoom(14);
+      this.map.setView(coordinates(cities[city]), 14, { animate: false });
       this.city = city;
     }
-    if (this.lang !== lang) {
-      this.map.setLanguage(lang);
-      this.lang = lang;
-    }
-    const markerKey = city + lang + selection + places.map(place => place.id).join(',');
-    if (this.markerKey !== markerKey) {
-      this.markers.forEach(marker => marker.destroy());
-      const markers = places.filter(place => place.center);
-      this.markers = markers.map(place => {
-        const link = document.createElement('a');
-        link.className = 'live-marker' + (place.id === selection ? ' is-selected' : '') + (place.hasPlan ? ' has-plan' : '');
-        link.href = placeLink(place.id);
-        link.setAttribute('aria-label', local(lang, place.title));
-        link.title = local(lang, place.title);
-        link.innerHTML = icon(place.hasPlan ? 'layers' : 'pin', 16);
-        link.addEventListener('click', event => {
-          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          event.stopPropagation();
-          this.params.onSelection(place.id);
-        });
-        return new this.sdk.HtmlMarker(this.map, { coordinates: place.center, html: link, anchor: [17, 22] });
+    const markerKey = [city, lang, selection, ...places.map(place => place.id)].join('|');
+    if (this.markerKey === markerKey) return;
+    this.markerKey = markerKey;
+    this.markers.clearLayers();
+    const located = places.filter(place => place.center);
+    for (const place of located) {
+      const link = document.createElement('a');
+      link.className = 'live-marker' + (place.id === selection ? ' is-selected' : '') + (place.hasPlan ? ' has-plan' : '');
+      link.href = placeLink(place.id);
+      link.setAttribute('aria-label', local(lang, place.title));
+      link.title = local(lang, place.title);
+      link.innerHTML = icon(place.hasPlan ? 'layers' : 'pin', 16);
+      link.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.params.onSelection(place.id);
       });
-      const resultKey = city + '|' + query;
-      if (!area && markers.length && this.resultKey !== resultKey) {
-        this.resultKey = resultKey;
-        if (markers.length === 1) {
-          this.map.setCenter(markers[0].center);
-          this.map.setZoom(15);
-        } else {
-          const lons = markers.map(place => place.center[0]);
-          const lats = markers.map(place => place.center[1]);
-          const west = Math.min(...lons), east = Math.max(...lons), south = Math.min(...lats), north = Math.max(...lats);
-          if (east - west >= .003 || north - south >= .003) {
-            this.map.fitBounds({ southWest: [west, south], northEast: [east, north] }, { padding: { top: 76, right: 60, bottom: 70, left: 60 } });
-          } else {
-            this.map.setCenter([(west + east) / 2, (south + north) / 2]);
-            this.map.setZoom(16);
-          }
-        }
-      }
-      this.markerKey = markerKey;
+      const marker = this.leaflet.divIcon({ html: link, className: 'live-marker-wrap', iconSize: [31, 31], iconAnchor: [15, 15] });
+      this.leaflet.marker(coordinates(place.center), { icon: marker, keyboard: false, interactive: false }).addTo(this.markers);
     }
-    this.feedback();
+    const resultKey = city + '|' + query;
+    if (!area && located.length && this.resultKey !== resultKey) {
+      this.resultKey = resultKey;
+      this.map.fitBounds(located.map(place => coordinates(place.center)), {
+        animate: false, maxZoom: located.length === 1 ? 15 : 16, padding: [58, 64]
+      });
+    }
   }
 
   feedback() {
     const ready = this.status === 'ready';
+    this.host.toggleAttribute('inert', !ready);
     this.slot?.closest('[data-map-stage]')?.classList.toggle('live', ready);
-    this.slot?.querySelector('.live-map')?.toggleAttribute('inert', !ready);
     const message = this.slot?.parentElement?.querySelector('.map-status');
     if (!message) return;
-    message.textContent = t(this.params.lang, this.status === 'failed' || !this.params.key && this.params.checked ? 'mapUnavailable' : 'mapLoading');
+    const unavailable = this.status === 'failed' || (!this.params.key && this.params.checked);
+    message.textContent = t(this.params.lang, unavailable ? 'mapUnavailable' : 'mapLoading');
+    const external = message.parentElement.querySelector('.map-external');
+    external.hidden = !unavailable;
   }
 
   center() {
-    return this.status === 'ready' ? this.map.getCenter() : null;
+    if (this.status !== 'ready') return null;
+    const { lng, lat } = this.map.getCenter().wrap();
+    return [lng, lat];
   }
 
   control(action) {
-    if (this.map && this.status === 'ready') {
-      if (action === 'recenter') {
-        this.map.setCenter(cities[this.params.city]);
-        this.map.setZoom(14);
-      } else {
-        this.map.setZoom(Math.max(4, Math.min(20, this.map.getZoom() + (action === 'zoom-in' ? 1 : -1))));
-      }
-    }
+    if (this.status !== 'ready') return;
+    if (action === 'recenter') this.map.setView(coordinates(cities[this.params.city]), 14);
+    else if (action === 'zoom-in') this.map.zoomIn();
+    else this.map.zoomOut();
   }
 }

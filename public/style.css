@@ -167,7 +167,7 @@ main.shell { padding-top: 28px; min-height: calc(100svh - 196px); }
 .map-stage { height: 449px; position: relative; overflow: hidden; border-top: 1px solid var(--line); isolation: isolate; }
 .map-stage:not(.live) .map-slot { opacity: 0; pointer-events: none; }
 .map-stage.live .map-placeholder { visibility: hidden; }
-[data-theme="dark"] .live-map canvas { filter: brightness(.68) saturate(.78); }
+[data-theme="dark"] .live-map .leaflet-tile-pane { filter: brightness(.68) saturate(.78); }
 .live-marker { width: 37px; height: 37px; }
 .map-controls { position: absolute; top: 14px; right: 14px; display: grid; gap: 6px; }
 .map-controls .icon-button { box-shadow: 0 4px 9px #122c3816; }
@@ -393,12 +393,15 @@ main.shell { padding-top: 23px; }
 .workspace .map-card { position: sticky; top: 12px; border-radius: 11px; }
 .workspace .map-stage { height: clamp(460px,calc(100dvh - 196px),900px); border: 0; }
 .map-slot, .map-placeholder, .live-map { position: absolute; inset: 0; }
+.map-slot { z-index: 0; }
+.map-controls, .map-search, .map-selection { z-index: 1; }
+.map-external { color: var(--accent); text-decoration: underline; padding: 10px; }
 .map-placeholder { display: grid; place-content: center; justify-items: center; text-align: center; padding: 22px; gap: 8px; background: var(--surface-muted); }
 .map-placeholder .map-status { padding: 0; color: var(--sub); background: none; border: 0; }
 .map-placeholder-icon { color: var(--accent); }
 .map-stage:not(.live) :is(.map-controls,.map-search) { display: none; }
 .map-search { position: absolute; top: 14px; left: 14px; box-shadow: 0 2px 8px #17262133; }
-.live-marker { display: grid; place-items: center; background: #fff; color: #174e3d; border: 2px solid #28765f; width: 31px; height: 31px; border-radius: 50%; box-shadow: 0 2px 7px #16282355; }
+.live-marker { display: grid; place-items: center; background: #fff; color: #174e3d; border: 2px solid #28765f; width: 31px; height: 31px; border-radius: 50%; box-shadow: 0 2px 7px #16282355; pointer-events: auto; }
 .live-marker.has-plan { background: #146652; color: #fff; }
 .live-marker.is-selected { background: #173e70; border-color: #173e70; color: #fff; outline: 2px solid #fff; }
 .map-selection { position: absolute; left: 12px; right: 12px; bottom: 30px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 9px; display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 7px; align-items: center; box-shadow: 0 2px 8px #17262133; }
