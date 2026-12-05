@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
-import { catalogId, getPlace, searchPlaces } from './catalog.mjs';
+import { areaPoint, catalogId, getPlace, searchPlaces } from './catalog.mjs';
 import { fail, plain, preferences, image, publication } from './validation.mjs';
 import { validInvite } from './claims.mjs';
 
@@ -21,7 +21,7 @@ db.exec(`
   PRAGMA busy_timeout=3000;
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL,
-    password TEXT NOT NULL, needs TEXT NOT NULL DEFAULT '{}'
+    is_admin INTEGER NOT NULL DEFAULT 0, password TEXT NOT NULL, needs TEXT NOT NULL DEFAULT '{}'
   );
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, expiry INTEGER NOT NULL
@@ -36,6 +36,9 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS reports_by_place ON reports(place_id, created DESC);
 `);
+if (!db.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'is_admin')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0; UPDATE users SET is_admin = 1;');
+}
 
 const sessionSeconds = 30 * 24 * 60 * 60;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -101,14 +104,14 @@ function issueSession(req, res, id) {
   res.setHeader('Set-Cookie', sessionCookie(req, token, sessionSeconds));
 }
 function visitor(user) {
-  return user ? { id: user.id, name: user.name, role: user.role, email: user.email, needs: JSON.parse(user.needs) } : null;
+  return user ? { id: user.id, name: user.name, role: user.role, isAdmin: !!user.is_admin, email: user.email, needs: JSON.parse(user.needs) } : null;
 }
 function requireUser(user) {
   if (!user) fail('loginRequired', 401);
 }
 function requireOrg(user) {
   requireUser(user);
-  if (user.role !== 'organization') fail('forbidden', 403);
+  if (!user.is_admin && user.role !== 'organization') fail('forbidden', 403);
 }
 
 async function account(req, res, register) {
@@ -124,7 +127,7 @@ async function account(req, res, register) {
     const salt = randomBytes(16).toString('hex');
     const digest = (await derive(password, salt, 64)).toString('hex');
     if (user) fail('emailExists', 409);
-    user = { id: randomUUID(), email, name, role: input.role, needs: '{}' };
+    user = { id: randomUUID(), email, name, role: input.role, is_admin: 0, needs: '{}' };
     const inserted = db.prepare('INSERT INTO users (id, email, name, role, password) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING')
       .run(user.id, email, name, user.role, salt + ':' + digest);
     if (!inserted.changes) fail('emailExists', 409);
@@ -149,12 +152,13 @@ function reportList(id, user, owner) {
 }
 function localPlace(id, user, includeReports = true) {
   const record = published(id);
-  const owner = !!record && record.owner_id === user?.id;
+  const admin = !!user?.is_admin;
+  const owner = admin || !!record && record.owner_id === user?.id;
   return {
     ...(record ? { ...JSON.parse(record.data), revision: record.revision } : {}),
     hasOwner: !!record,
-    canEdit: user?.role === 'organization' && !findDemo(id) && (!record || owner),
-    claimRequired: !!process.env.ORG_PUBLISH_SECRET && !record,
+    canEdit: !findDemo(id) && (admin || user?.role === 'organization' && (!record || owner)),
+    claimRequired: !!process.env.ORG_PUBLISH_SECRET && !record && !admin,
     canModerate: owner,
     ...(includeReports ? { reports: reportList(id, user, owner) } : {})
   };
@@ -175,7 +179,7 @@ function placeData(place, user, forEditor = false, includeReports = true) {
 function reportPhoto(res, id, reportId, user) {
   const row = db.prepare(`SELECT photo FROM reports WHERE place_id = ? AND id = ?
     AND (status IN ('active','resolved') OR user_id = ? OR ?)`)
-    .get(id, reportId, user?.id || '', Number(!!user && published(id)?.owner_id === user.id));
+    .get(id, reportId, user?.id || '', Number(!!user && (!!user.is_admin || published(id)?.owner_id === user.id)));
   const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(row?.photo || '');
   if (!match) fail('missingPlace', 404);
   const bytes = Buffer.from(match[2], 'base64');
@@ -193,8 +197,9 @@ async function updatePlace(req, res, id, user, lang) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const record = published(id);
-    if (record && record.owner_id !== user.id) fail('forbidden', 403);
-    if (!record && !validInvite(id, user.email, typeof input.claim === 'string' ? input.claim.trim() : '')) fail('badClaim', 403);
+    const admin = !!user.is_admin;
+    if (record && !admin && record.owner_id !== user.id) fail('forbidden', 403);
+    if (!record && !admin && !validInvite(id, user.email, typeof input.claim === 'string' ? input.claim.trim() : '')) fail('badClaim', 403);
     if ((record?.revision || 0) !== input.revision) fail('editConflict', 409);
     db.prepare(`INSERT INTO publications (place_id, owner_id, data) VALUES (?, ?, ?)
       ON CONFLICT(place_id) DO UPDATE SET data = excluded.data, revision = revision + 1`)
@@ -210,9 +215,10 @@ async function updatePlace(req, res, id, user, lang) {
 async function reports(req, res, id, reportId, user, lang) {
   requireUser(user);
   const record = published(id);
+  const canManage = !!user.is_admin || record?.owner_id === user.id;
   const input = await body(req);
   if (req.method === 'PATCH' && reportId) {
-    if (record?.owner_id !== user.id) fail('forbidden', 403);
+    if (!canManage) fail('forbidden', 403);
     if (!['active', 'resolved', 'dismissed'].includes(input.status)) fail('badRequest');
     const result = db.prepare('UPDATE reports SET status = ? WHERE place_id = ? AND id = ?').run(input.status, id, reportId);
     if (!result.changes) fail('missingPlace', 404);
@@ -228,9 +234,9 @@ async function reports(req, res, id, reportId, user, lang) {
     if (!description || (!edgeId && !location)) fail('badReport');
     db.prepare('INSERT INTO reports (id, place_id, user_id, edge_id, location, description, photo, status, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(randomUUID(), id, user.id, edgeId, location, description, image(input.photo, true),
-        record?.owner_id === user.id ? 'active' : 'pending', Date.now());
+        canManage ? 'active' : 'pending', Date.now());
   } else fail('badRequest', 405);
-  json(res, { reports: reportList(id, user, record?.owner_id === user.id) }, req.method === 'POST' ? 201 : 200);
+  json(res, { reports: reportList(id, user, canManage) }, req.method === 'POST' ? 201 : 200);
 }
 
 async function api(req, res, url) {
@@ -267,20 +273,20 @@ async function api(req, res, url) {
     const q = plain(url.searchParams.get('q'), 180);
     const building = url.searchParams.get('building') || '';
     if (building && !catalogId(building)) fail('badRequest');
-    if (q.length < 2 && !building) return json(res, { items: [], more: false });
+    if (q.length === 1 && !building) return json(res, { items: [], more: false });
     const search = await searchPlaces({
-      q, building, lang, city: url.searchParams.get('city'),
+      q, building, lang, city: url.searchParams.get('city'), center: areaPoint(url.searchParams.get('center')),
       page: Math.max(1, Math.min(1_000_000, Math.floor(Number(url.searchParams.get('page')) || 1)))
     });
     const profile = user && JSON.parse(user.needs);
     const items = search.items.map(place => {
       const data = placeData(place, user, false, false);
       const plan = data.plan;
-      const blocked = new Set(db.prepare("SELECT edge_id FROM reports WHERE place_id = ? AND status = 'active'")
-        .all(data.planScope || place.id).map(row => row.edge_id));
+      const active = db.prepare("SELECT edge_id FROM reports WHERE place_id = ? AND status = 'active'").all(data.planScope || place.id);
+      const blocked = new Set(active.map(row => row.edge_id));
       const routeFit = !!plan && !!profile && (!profile.width && !needs.some(key => profile[key]) ||
         plan.nodes.slice(1).some(node => findRoute(plan, plan.nodes[0].id, node.id, profile, blocked)));
-      return { ...place, features: data.features, hasPlan: !!plan, routeFit };
+      return { ...place, features: data.features, hasPlan: !!plan, routeFit, activeCount: active.length };
     });
     return json(res, { items, more: search.more });
   }
@@ -294,7 +300,7 @@ async function api(req, res, url) {
       if (method !== 'GET') fail('badRequest', 405);
       return reportPhoto(res, id, reportId, user);
     }
-    if (method === 'GET' && !reportId) return json(res, { reports: reportList(id, user, !!user && published(id)?.owner_id === user.id) });
+    if (method === 'GET' && !reportId) return json(res, { reports: reportList(id, user, !!user && (!!user.is_admin || published(id)?.owner_id === user.id)) });
     return reports(req, res, id, reportId, user, lang);
   }
   if (method === 'PUT') return updatePlace(req, res, id, user, lang);

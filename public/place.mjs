@@ -1,6 +1,6 @@
 import { emptyNeeds, findRoute, needs, nodeName } from './routing.mjs';
 import { t } from './i18n.mjs';
-import { esc, tx, lx, icon, selected, placeLink, editLink, featureTags, notice } from './ui.mjs';
+import { esc, tx, lx, icon, iconButton, selected, placeLink, editLink, featureTags, notice } from './ui.mjs';
 import { placeCard } from './discover.mjs';
 
 export function routeFor(place, detail, profile = emptyNeeds) {
@@ -75,7 +75,7 @@ function planSection(lang, place, detail, profile) {
     }).join('') + '</ol></div>' :
     '<div class="route-result" aria-live="polite"><strong>' + tx(lang, 'noRoute') + '</strong><p>' +
     tx(lang, 'noRouteText') + ' <a href="#/profile">' + tx(lang, 'profile') + '</a></p></div>';
-  return '<div class="plan-layout" id="route-panel"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
+  return '<div class="plan-layout" id="route-panel" tabindex="-1"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
     tx(lang, 'floorPlan') + '</h2></div>' + floorSelect(lang, plan, floor.id) + '</div>' +
     planDiagram(lang, plan, floor, { demo: place.demo, route, from: detail.from, to: detail.to, blocked }) +
     (place.demo ? '<div class="demo-control">' +
@@ -93,7 +93,7 @@ function planSection(lang, place, detail, profile) {
 function insideSection(lang, place, inside) {
   if (place.type !== 'building') return '';
   const loading = inside.loading ? '<p role="status">' + tx(lang, 'loading') + '</p>' : '';
-  return '<section class="surface inner-section" id="inside-panel"><div class="panel-heading"><h2>' + tx(lang, 'inBuilding') +
+  return '<section class="surface inner-section" id="inside-panel" tabindex="-1"><div class="panel-heading"><h2>' + tx(lang, 'inBuilding') +
     '</h2><span class="source-label">2GIS</span></div><form class="search-form inside-search" data-form="inside"><div class="search-input">' +
     icon('search', 20) + '<input name="q" value="' + esc(inside.q) + '" aria-label="' + tx(lang, 'orgSearch') + '" placeholder="' +
     tx(lang, 'orgSearch') + '" maxlength="160"><button class="search-button" aria-label="' + tx(lang, 'search') + '">' + icon('arrow', 18) +
@@ -111,37 +111,70 @@ export function edgeName(place, edge, lang) {
 }
 
 function reportSection(lang, place) {
-  const reportCards = (place.reports || []).map(report => {
+  const reports = place.reports || [];
+  const date = new Intl.DateTimeFormat(lang, { dateStyle: 'medium' });
+  const card = report => {
     const edge = place.plan?.edges.find(item => item.id === report.edgeId);
     const name = edge ? edgeName(place, edge, lang) : report.location || t(lang, 'obstacles');
     const control = (status, key) => '<button class="button secondary small" type="button" data-action="moderate" data-id="' +
       esc(report.id) + '" data-value="' + status + '">' + tx(lang, key) + '</button>';
     return '<article class="report-card">' + (report.photo ? '<a href="' + esc(report.photo) + '" target="_blank" rel="noopener">' +
       '<img src="' + esc(report.photo) + '" alt="' + tx(lang, 'photo') + ' · ' + esc(name) + '" loading="lazy"></a>' : '') + '<div><span class="report-status ' + esc(report.status) +
-      '">' + tx(lang, report.status) + '</span><h3>' + esc(name) + '</h3><p>' + esc(report.description) + '</p>' +
+      '">' + tx(lang, report.status) + '</span>' + (report.created ? '<time datetime="' + new Date(report.created).toISOString() + '">' +
+      date.format(report.created) + '</time>' : '') + '<h3>' + esc(name) + '</h3><p>' + esc(report.description) + '</p>' +
       (place.canModerate ? '<div class="inline-actions">' +
         (report.status === 'pending' ? control('active', 'approve') + control('dismissed', 'dismiss') :
           report.status === 'active' ? control('resolved', 'resolve') : '') + '</div>' : '') + '</div></article>';
-  });
-  return '<section class="surface inner-section" id="obstacles-panel"><div class="panel-heading"><h2>' + icon('flag', 21) +
+  };
+  const ongoing = reports.filter(report => ['active','pending'].includes(report.status)).sort((a, b) => (a.status !== 'active') - (b.status !== 'active'));
+  const past = reports.filter(report => ['resolved','dismissed'].includes(report.status));
+  return '<section class="surface inner-section" id="obstacles-panel" tabindex="-1"><div class="panel-heading"><h2>' + icon('flag', 21) +
     tx(lang, 'obstacles') + '</h2><button class="button secondary" data-action="report">' + icon('plus', 18) + tx(lang, 'report') +
-    '</button></div>' + (reportCards.length ? '<div class="report-list">' + reportCards.join('') + '</div>' :
-      '<p class="muted">' + tx(lang, 'noObstacles') + '</p>') + '</section>';
+    '</button></div>' + (ongoing.length ? '<div class="report-list">' + ongoing.map(card).join('') + '</div>' :
+      '<p class="muted">' + tx(lang, 'noObstacles') + '</p>') + (past.length ? '<details class="report-history"><summary>' + tx(lang, 'reportHistory') +
+      ' · ' + past.length + '</summary><div class="report-list">' + past.map(card).join('') + '</div></details>' : '') + '</section>';
+}
+
+function hours(lang, schedule) {
+  if (!schedule || !Object.keys(schedule).length) return '';
+  const formatter = new Intl.DateTimeFormat(lang, { weekday: 'long', timeZone: 'UTC' });
+  return '<details class="visit-hours"><summary>' + icon('clock', 17) + tx(lang, 'workingHours') + '</summary><dl>' +
+    ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].filter(day => schedule[day]?.length).map(day =>
+      '<dt>' + formatter.format(new Date(Date.UTC(2024, 0, 1 + ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(day)))) + '</dt><dd>' +
+      schedule[day].map(esc).join(', ') + '</dd>').join('') + '</dl><small>' + tx(lang, 'directory') + '</small></details>';
+}
+
+function visitInfo(lang, place) {
+  if (place.demo) return '';
+  const local = place.features?.length ? '<div><h3>' + tx(lang, 'organizationInfo') + '</h3><div class="tags">' +
+    featureTags(lang, place.features) + '</div></div>' : '';
+  const catalog = place.accessFacts?.length ? '<div><h3>' + tx(lang, 'directory') + '</h3><div class="tags">' + featureTags(lang, place.accessFacts) + '</div></div>' : '';
+  return '<section class="surface visit-panel"><h2>' + tx(lang, 'beforeVisit') + '</h2>' +
+    (local || catalog ? '<div class="visit-facts">' + local + catalog + '</div>' : '<p class="muted">' + tx(lang, 'missingVisitInfo') + '</p>') +
+    hours(lang, place.schedule) + '</section>';
 }
 
 export function showPlace(state) {
-  const { lang, place, detail, inside, user } = state;
+  const { lang, place, detail, inside, user, bookmarks } = state;
   const back = place.buildingId && place.buildingId !== place.id
-    ? [placeLink(place.buildingId), 'backToBuilding'] : ['#/map', 'back'];
-  return '<a class="text-back" href="' + back[0] + '">' + icon('back', 19) + tx(lang, back[1]) +
-    '</a><section class="surface place-heading"><span class="place-icon ' + esc(place.color) + '">' + icon(place.icon, 30) +
-    '</span><div class="place-heading-copy"><div class="eyebrow">' + tx(lang, place.category) +
-    (place.demo ? '<span class="demo-label">' + tx(lang, 'demo') + '</span>' : '<span class="source-label">2GIS</span>') + '</div><h1>' +
-    lx(lang, place.title) + '</h1><div class="address">' + (place.address ? icon('pin', 16) + lx(lang, place.address) : '') + '</div>' +
-    (place.description ? '<p>' + lx(lang, place.description) + '</p>' : '') +
-    (place.features.length ? '<div class="tags">' + featureTags(lang, place.features) + '</div>' : '<p class="muted">' + tx(lang, 'noFeatures') + '</p>') +
-    '</div>' + (place.canEdit ? '<a class="button primary" href="' + editLink(place.id) + '">' + icon('edit', 18) +
-      tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') + '</section>' +
+    ? [placeLink(place.buildingId), 'backToBuilding'] : ['#/', 'back'];
+  const saved = bookmarks.some(item => item.id === place.id);
+  const count = place.reports?.filter(report => report.status === 'active').length || 0;
+  const jump = (id, key, amount = 0) => '<button class="chip" data-action="jump-section" data-value="' + id + '">' + tx(lang, key) +
+    (amount ? ' · ' + amount : '') + '</button>';
+  const external = place.citySlug && !place.demo ? 'https://2gis.kz/' + place.citySlug + '/' + (place.type === 'branch' ? 'firm/' : 'geo/') + place.id : '';
+  return '<div class="place-toolbar"><a class="text-back" href="' + back[0] + '">' + icon('back', 19) + tx(lang, back[1]) +
+    '</a><div>' + iconButton('bookmark', 'bookmark', t(lang, saved ? 'removeSaved' : 'savePlace'), 'data-id="' + esc(place.id) + '" aria-pressed="' + saved + '"') +
+    iconButton('share-place', 'share', t(lang, 'share')) + '</div></div>' +
+    '<section class="surface place-heading place-summary"><div class="place-heading-copy"><div class="eyebrow">' +
+    (place.subtitle ? esc(place.subtitle) : tx(lang, place.category)) + (place.demo ? '<span class="demo-label">' + tx(lang, 'demo') + '</span>' : '') +
+    '</div><h1>' + lx(lang, place.title) + '</h1><div class="address">' + (place.address ? icon('pin', 16) + lx(lang, place.address) : '') +
+    (place.addressNote ? ' · ' + esc(place.addressNote) : '') + '</div>' + (place.description ? '<p>' + lx(lang, place.description) + '</p>' : '') +
+    '</div><div class="place-quick-actions">' + (external ? '<a class="button secondary" href="' + esc(external) + '" target="_blank" rel="noopener">' +
+    icon('external', 17) + tx(lang, 'open2GIS') + '</a>' : '') + (place.canEdit ? '<a class="button primary" href="' + editLink(place.id) + '">' +
+    icon('edit', 18) + tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') + '</div></section>' +
+    '<div class="place-jumps">' + (place.plan?.floors?.length ? jump('route-panel', 'route') : '') + jump('obstacles-panel', 'obstacles', count) +
+    (place.type === 'building' ? jump('inside-panel', 'inBuilding') : '') + '</div>' + visitInfo(lang, place) +
     (place.demo ? notice(lang, 'demoPlaceHint') : place.planScope ? notice(lang, 'sharedBuildingPlan') : place.hasOwner ? notice(lang, 'providerOwner') : '') +
-    planSection(lang, place, detail, user?.needs) + insideSection(lang, place, inside) + reportSection(lang, place);
+    planSection(lang, place, detail, user?.needs) + reportSection(lang, place) + insideSection(lang, place, inside);
 }

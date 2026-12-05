@@ -1,9 +1,9 @@
-const cacheName = 'accesshub-shell-v2';
+const cacheName = 'accesshub-shell-v4';
 const shell = [
   '/', '/style.css', '/app.mjs', '/i18n.mjs', '/ui.mjs', '/demo.mjs', '/routing.mjs',
   '/discover.mjs', '/city-map.mjs', '/place.mjs', '/account.mjs', '/editor.mjs',
   '/app.webmanifest', '/assets/icon-180.png', '/assets/icon-192.png', '/assets/icon-512.png',
-  '/assets/wayfinding-hero.webp', '/assets/manrope-latin-wght-normal.woff2',
+  '/assets/manrope-latin-wght-normal.woff2',
   '/assets/manrope-latin-ext-wght-normal.woff2', '/assets/manrope-cyrillic-wght-normal.woff2',
   '/assets/manrope-cyrillic-ext-wght-normal.woff2'
 ];

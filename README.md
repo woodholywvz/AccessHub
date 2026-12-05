@@ -19,7 +19,7 @@ npm start
 2. Нажмите «Закрыть проход в демо». Перекрытый участок появится на плане, а маршрут пройдёт через боковой коридор и станет длиннее на 11 м.
 3. В профиле укажите минимальную ширину и обязательные условия. Например, при ширине 125 см не подойдёт последний участок к стойке шириной 120 см.
 
-Все три демонстрационных карточки помечены как учебные. Карточки реальных объектов загружаются из каталога 2ГИС. Точки, длины, ширину и условия проходов в реальном здании добавляет организация. Если у выбранной организации ещё нет собственного плана, AccessHub покажет общий план здания при его наличии.
+Главный экран открывает список реальных мест из 2ГИС. На карте можно искать в выбранной области. Сохранённые места и недавние запросы хранятся в браузере. Учебный маршрут доступен по ссылке в каталоге. В карточке сведения 2ГИС показаны отдельно от данных AccessHub. Точки, длины, ширину и условия проходов в реальном здании добавляет организация. Если у выбранной организации ещё нет собственного плана, AccessHub покажет общий план здания при его наличии.
 
 ## Для организации
 
@@ -52,9 +52,3 @@ npm run invite -- <ID-места-2ГИС> <email-организации>
 ```text
 node --env-file=.env.sites.local server/claims.mjs <ID-места-2ГИС> <email-организации>
 ```
-
-## Обложка
-
-`public/assets/wayfinding-hero.webp` создана встроенным ImageGen.
-
-> Use case: stylized-concept. Asset: ultrawide dark website hero background for AccessHub, an accessibility wayfinding app. Wide landscape 3:1 composition if possible. A refined high-end 3D editorial visualization of a public building indoor floor plan, floating at a subtle isometric angle in the RIGHT HALF only: translucent midnight blue glass walls, corridors and rooms on a square thin blue-black slab, thin cyan LED lines outlining walls, a single mint-green luminous wayfinding line winding through rooms with small mint pin dots. A subtle low-contrast square grid on the navy floor, faint deep blue atmosphere. The LEFT 48% must be completely empty, flat very dark navy #0c1728 fading seamlessly toward the artwork, reserved for white live website text. Full scene edge-to-edge, low dark palette, crisp professional futuristic architectural model, deep navy with controlled cyan and pastel mint accents. No lettering, no typography, no people, no logos, no clipboard, no UI, no framing. Keep floor model graceful, physically legible and mostly contained in the right half, on a plain deep navy backdrop.

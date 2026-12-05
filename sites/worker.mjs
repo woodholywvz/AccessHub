@@ -1,7 +1,7 @@
 import assets from 'accesshub-assets';
 import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
-import { catalogId, getPlace, searchPlaces } from '../server/catalog.mjs';
+import { areaPoint, catalogId, getPlace, searchPlaces } from '../server/catalog.mjs';
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
 import { authenticate, authInfo, passwordAccount, registerChatGPT, addAccountPassword, linkChatGPT, logOut } from './authentication.mjs';
 
@@ -66,8 +66,16 @@ function requireUser(user) {
   if (!user) fail('loginRequired', 401);
 }
 
+function isAdmin(user) {
+  return !!user?.isAdmin;
+}
+
 function isOwner(record, user) {
   return !!user && record?.owner_id === user.id;
+}
+
+function canManage(record, user) {
+  return isAdmin(user) || isOwner(record, user);
 }
 
 async function writeProfile(request, env, user) {
@@ -117,10 +125,10 @@ async function placeData(place, env, user, forEditor) {
     ...(record ? exposePlan(record) : {}),
     ...(scope !== place.id ? { planScope: scope } : {}),
     hasOwner: !!own,
-    claimRequired: !!env.ORG_PUBLISH_SECRET && !own,
-    canEdit: user?.role === 'organization' && !place.demo && (!own || isOwner(own, user)),
-    canModerate: isOwner(record, user),
-    reports: await reportList(env, scope, user, isOwner(record, user))
+    claimRequired: !!env.ORG_PUBLISH_SECRET && !own && !isAdmin(user),
+    canEdit: !place.demo && (isAdmin(user) || user?.role === 'organization' && (!own || isOwner(own, user))),
+    canModerate: canManage(record, user),
+    reports: await reportList(env, scope, user, canManage(record, user))
   };
 }
 
@@ -133,18 +141,22 @@ async function catalogSearch(env, args, user) {
   const lookup = new Map(records.map(record => [record.place_id, JSON.parse(record.data)]));
   const blocks = await all(env, "SELECT place_id AS id, edge_id AS edge FROM reports WHERE status = 'active' AND place_id IN (" + slots + ")", ...ids);
   const blocked = new Map(ids.map(id => [id, new Set()]));
-  for (const block of blocks) blocked.get(block.id).add(block.edge);
+  const active = new Map();
+  for (const block of blocks) {
+    blocked.get(block.id).add(block.edge);
+    active.set(block.id, (active.get(block.id) || 0) + 1);
+  }
   const profile = user?.needs;
   const hasNeeds = profile && (profile.width || needs.some(key => profile[key]));
   return {
     more: result.more,
     items: result.items.map(place => {
-      const scope = lookup.has(place.id) ? place.id : place.buildingId;
+      const scope = lookup.has(place.id) || !lookup.has(place.buildingId) ? place.id : place.buildingId;
       const data = lookup.get(scope);
       const plan = data?.plan;
       const routeFit = !!plan && !!profile && (!hasNeeds ||
         plan.nodes.slice(1).some(node => findRoute(plan, plan.nodes[0].id, node.id, profile, blocked.get(scope))));
-      return { ...place, features: data?.features || [], hasPlan: !!plan, routeFit };
+      return { ...place, features: data?.features || [], hasPlan: !!plan, routeFit, activeCount: active.get(scope) || 0 };
     })
   };
 }
@@ -179,13 +191,13 @@ async function serveImage(env, key, cache) {
 
 async function savePublication(request, env, context, id, lang, user) {
   requireUser(user);
-  if (user.role !== 'organization' || demoPlace(id)) fail('forbidden', 403);
+  if (!isAdmin(user) && user.role !== 'organization' || demoPlace(id)) fail('forbidden', 403);
   const known = await getPlace(id, lang, keyFor(env));
   if (!known) fail('missingPlace', 404);
   const input = await readBody(request);
   const previous = await getPublication(env, id);
-  if (previous && !isOwner(previous, user)) fail('forbidden', 403);
-  if (!previous && !await verifyClaim(env, id, user.email, input.claim)) fail('badClaim', 403);
+  if (previous && !canManage(previous, user)) fail('forbidden', 403);
+  if (!previous && !isAdmin(user) && !await verifyClaim(env, id, user.email, input.claim)) fail('badClaim', 403);
   if ((previous?.revision || 0) !== input.revision) fail('editConflict', 409);
 
   const oldFloors = new Map((previous ? JSON.parse(previous.data).plan.floors : []).map(floor => [floor.id, floor]));
@@ -218,8 +230,8 @@ async function savePublication(request, env, context, id, lang, user) {
     const payload = JSON.stringify(data);
     writeAttempted = true;
     const written = previous
-      ? await run(env, 'UPDATE publications SET data = ?, revision = revision + 1 WHERE place_id = ? AND owner_id = ? AND revision = ?',
-        payload, id, user.id, previous.revision)
+      ? await run(env, 'UPDATE publications SET data = ?, revision = revision + 1 WHERE place_id = ? AND (owner_id = ? OR ? = 1) AND revision = ?',
+        payload, id, user.id, Number(isAdmin(user)), previous.revision)
       : await run(env, 'INSERT INTO publications (place_id, owner_id, data) VALUES (?, ?, ?) ON CONFLICT(place_id) DO NOTHING',
         id, user.id, payload);
     if (!written.meta.changes) fail('editConflict', 409);
@@ -238,7 +250,7 @@ async function savePublication(request, env, context, id, lang, user) {
 async function mutateReport(request, env, context, id, lang, user, reportId) {
   requireUser(user);
   const record = await getPublication(env, id);
-  const owner = isOwner(record, user);
+  const owner = canManage(record, user);
   const input = await readBody(request);
   if (request.method === 'PATCH' && reportId) {
     if (!owner) fail('forbidden', 403);
@@ -297,9 +309,9 @@ async function api(request, env, context, url) {
     const q = plain(query.get('q'), 180);
     const building = query.get('building') || '';
     if (building && !catalogId(building)) fail('badRequest');
-    if (q.length < 2 && !building) return json({ items: [], more: false });
+    if (q.length === 1 && !building) return json({ items: [], more: false });
     const page = Math.max(1, Math.min(1_000_000, Math.floor(Number(query.get('page')) || 1)));
-    return json(await catalogSearch(env, { q, lang, building, page, city: query.get('city') }, user));
+    return json(await catalogSearch(env, { q, lang, building, page, city: query.get('city'), center: areaPoint(query.get('center')) }, user));
   }
 
   const segments = path.split('/');
@@ -314,12 +326,12 @@ async function api(request, env, context, url) {
     if (operation === 'photo' && object && method === 'GET') {
       const record = await getPublication(env, id);
       const row = await first(env, `SELECT photo FROM reports WHERE place_id = ? AND id = ?
-        AND (status IN ('active', 'resolved') OR user_id = ? OR ?)`, id, object, user?.id || '', Number(isOwner(record, user)));
+        AND (status IN ('active', 'resolved') OR user_id = ? OR ?)`, id, object, user?.id || '', Number(canManage(record, user)));
       return serveImage(env, row?.photo, 'private, no-store');
     }
     if (operation) fail('missingPlace', 404);
     if (method === 'GET' && !object) {
-      return json({ reports: await reportList(env, id, user, isOwner(await getPublication(env, id), user)) });
+      return json({ reports: await reportList(env, id, user, canManage(await getPublication(env, id), user)) });
     }
     return mutateReport(request, env, context, id, lang, user, object);
   }
