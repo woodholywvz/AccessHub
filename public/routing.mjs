@@ -1,0 +1,59 @@
+export const features = ['stepFree', 'ramp', 'handrails', 'tactile', 'elevator', 'restroom'];
+export const needs = features.filter(feature => feature !== 'restroom');
+export const kinds = ['corridor', 'ramp', 'stairs', 'elevator'];
+export const emptyNeeds = Object.freeze({ width: 0 });
+
+export function nodeName(node, lang) {
+  return typeof node?.name === 'object' ? node.name[lang] || node.name.ru : node?.name;
+}
+
+function usable(edge, from, to, profile, blocked) {
+  return !blocked.has(edge.id)
+    && (!profile.width || edge.width >= profile.width)
+    && (!(profile.stepFree || profile.ramp) || edge.kind !== 'stairs')
+    && (!profile.elevator || from.floor === to.floor || edge.kind === 'elevator')
+    && (!profile.handrails || edge.handrails)
+    && (!profile.tactile || edge.tactile);
+}
+
+export function findRoute(plan, start, finish, profile = emptyNeeds, blocked = new Set()) {
+  const nodes = new Map(plan.nodes.map(node => [node.id, node]));
+  if (!nodes.has(start) || !nodes.has(finish) || start === finish) return null;
+  const adjacent = new Map(plan.nodes.map(node => [node.id, []]));
+  for (const edge of plan.edges) {
+    const from = nodes.get(edge.from);
+    const to = nodes.get(edge.to);
+    if (!from || !to || !usable(edge, from, to, profile, blocked)) continue;
+    adjacent.get(from.id).push([to.id, edge]);
+    adjacent.get(to.id).push([from.id, edge]);
+  }
+
+  const remaining = new Set(nodes.keys());
+  const distance = new Map([[start, 0]]);
+  const previous = new Map();
+  while (remaining.size) {
+    let current;
+    for (const id of remaining) {
+      if (distance.has(id) && (current === undefined || distance.get(id) < distance.get(current))) current = id;
+    }
+    if (current === undefined) return null;
+    if (current === finish) break;
+    remaining.delete(current);
+    for (const [next, edge] of adjacent.get(current)) {
+      const cost = distance.get(current) + edge.length;
+      if (remaining.has(next) && cost < (distance.get(next) ?? Infinity)) {
+        distance.set(next, cost);
+        previous.set(next, { current, edge });
+      }
+    }
+  }
+  const points = [nodes.get(finish)];
+  const segments = [];
+  for (let current = finish; current !== start;) {
+    const step = previous.get(current);
+    segments.unshift(step.edge);
+    points.unshift(nodes.get(step.current));
+    current = step.current;
+  }
+  return { points, segments, distance: distance.get(finish) };
+}
