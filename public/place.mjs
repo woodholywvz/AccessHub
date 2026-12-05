@@ -84,9 +84,9 @@ function planSection(lang, place, detail, profile) {
       '</span></p><button class="button secondary" data-action="toggle-passage">' +
       tx(lang, detail.closed ? 'demoOpen' : 'demoClose') + '</button></div>' : '') + '</section>' +
     '<section class="surface route-card"><h2>' + icon('route', 22) + tx(lang, 'route') + '</h2>' +
-    (plan.nodes.length > 1 ? '<div class="route-choices"><label><span>' + tx(lang, 'from') + '</span><select data-route-field="from">' +
+    (plan.nodes.length > 1 ? '<div class="route-choices"><label><span>' + tx(lang, 'from') + '</span><select data-route-field="from" aria-label="' + tx(lang, 'from') + '">' +
       options(detail.from, detail.to) + '</select></label><label><span>' + tx(lang, 'to') +
-      '</span><select data-route-field="to">' + options(detail.to, detail.from) + '</select></label></div>' + prefs + info :
+    '</span><select data-route-field="to" aria-label="' + tx(lang, 'to') + '">' + options(detail.to, detail.from) + '</select></label></div>' + prefs + info :
       notice(lang, 'noGraph')) + '</section></div>';
 }
 
@@ -116,9 +116,8 @@ function reportSection(lang, place) {
     const name = edge ? edgeName(place, edge, lang) : report.location || t(lang, 'obstacles');
     const control = (status, key) => '<button class="button secondary small" type="button" data-action="moderate" data-id="' +
       esc(report.id) + '" data-value="' + status + '">' + tx(lang, key) + '</button>';
-    return '<article class="report-card">' + (report.photo ? '<a href="' + esc(report.photo) + '" download="accesshub-obstacle.' +
-      (report.photo.startsWith('data:image/png') ? 'png' : report.photo.startsWith('data:image/webp') ? 'webp' : 'jpg') +
-      '"><img src="' + esc(report.photo) + '" alt="' + tx(lang, 'photo') + '" loading="lazy"></a>' : '') + '<div><span class="report-status ' + esc(report.status) +
+    return '<article class="report-card">' + (report.photo ? '<a href="' + esc(report.photo) + '" target="_blank" rel="noopener">' +
+      '<img src="' + esc(report.photo) + '" alt="' + tx(lang, 'photo') + ' · ' + esc(name) + '" loading="lazy"></a>' : '') + '<div><span class="report-status ' + esc(report.status) +
       '">' + tx(lang, report.status) + '</span><h3>' + esc(name) + '</h3><p>' + esc(report.description) + '</p>' +
       (place.canModerate ? '<div class="inline-actions">' +
         (report.status === 'pending' ? control('active', 'approve') + control('dismissed', 'dismiss') :
@@ -143,6 +142,6 @@ export function showPlace(state) {
     (place.features.length ? '<div class="tags">' + featureTags(lang, place.features) + '</div>' : '<p class="muted">' + tx(lang, 'noFeatures') + '</p>') +
     '</div>' + (place.canEdit ? '<a class="button primary" href="' + editLink(place.id) + '">' + icon('edit', 18) +
       tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') + '</section>' +
-    (place.demo ? notice(lang, 'demoPlaceHint') : place.hasOwner ? notice(lang, 'providerOwner') : '') +
+    (place.demo ? notice(lang, 'demoPlaceHint') : place.planScope ? notice(lang, 'sharedBuildingPlan') : place.hasOwner ? notice(lang, 'providerOwner') : '') +
     planSection(lang, place, detail, user?.needs) + insideSection(lang, place, inside) + reportSection(lang, place);
 }

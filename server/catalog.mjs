@@ -32,13 +32,17 @@ async function catalog(endpoint, params) {
     ...params, key: process.env.DGIS_PLACES_KEY, fields: 'items.point,items.address'
   });
   let data;
-  try {
-    const response = await fetch('https://catalog.api.2gis.com/3.0/items' + endpoint + '?' + query, {
-      signal: AbortSignal.timeout(8000)
-    });
-    data = await response.json();
-  } catch {
-    throw providerError();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch('https://catalog.api.2gis.com/3.0/items' + endpoint + '?' + query, {
+        signal: AbortSignal.timeout(5500)
+      });
+      if (response.status >= 500 && attempt === 0) continue;
+      data = await response.json();
+      break;
+    } catch {
+      if (attempt === 1) throw providerError();
+    }
   }
   if (data.meta?.code === 404) return { items: [], total: 0 };
   if (data.meta?.code !== 200) throw providerError();
@@ -50,21 +54,17 @@ async function catalog(endpoint, params) {
 
 export async function searchPlaces({ q = '', city, lang, building, page = 1 }) {
   const [point, cityName] = cities[city] || cities.almaty;
-  const options = { locale: locales[lang] || locales.ru, page, page_size: 20 };
+  const options = { locale: locales[lang] || locales.ru, page, page_size: 10 };
+  let pages;
   if (building) {
-    options.type = 'branch';
-    options.building_id = building;
-    options.search_type = 'indoor';
-    if (q) options.q = q;
+    pages = [await catalog('', { ...options, type: 'branch', building_id: building, search_type: 'indoor', ...(q ? { q } : {}) })];
   } else {
-    options.type = 'building,branch';
-    options.q = q + ' ' + cityName;
-    options.location = point;
+    const location = { q: q + ' ' + cityName, location: point };
+    pages = await Promise.all(['building', 'branch'].map(type => catalog('', { ...options, ...location, type })));
   }
-  const found = await catalog('', options);
-  const items = found.items.map(item => normalize(item, building))
+  const items = pages.flatMap(result => result.items).map(item => normalize(item, building))
     .filter(item => catalogId(item.id) && (item.type === 'building' || item.buildingId));
-  return { items, more: found.total > page * options.page_size };
+  return { items, more: pages.some(result => result.total > page * options.page_size) };
 }
 
 export async function getPlace(id, lang) {

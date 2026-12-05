@@ -120,8 +120,8 @@ main.shell { padding-top: 28px; min-height: calc(100svh - 196px); }
 .header-login { min-height: 44px; background: var(--text); color: var(--surface); }
 .avatar { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--mint-bg); color: var(--mint-fg); font-weight: 800; }
 .avatar.big { width: 67px; height: 67px; font-size: 1.5rem; }
-.skip { left: 20px; position: fixed; top: 10px; z-index: 10; padding: 12px; background: var(--surface); color: var(--text); transform: translateY(-150%); }
-.skip:focus { transform: translateY(0); }
+.skip { left: 20px; position: fixed; top: 10px; z-index: 10; padding: 12px; background: var(--surface); color: var(--text); clip-path: inset(50%); }
+.skip:focus { clip-path: none; }
 .hero { position: relative; overflow: hidden; background: #081629 url('/assets/wayfinding-hero.webp') center right / cover no-repeat; border-radius: 25px; min-height: 400px; color: #f5fbff; display: flex; align-items: center; }
 .hero::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,#071426 4%,#071426ee 24%,#0714261c 57%,#07142600); pointer-events: none; }
 .hero-inner { position: relative; padding: 43px 52px; max-width: 705px; }
@@ -354,6 +354,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 18
   .brand-symbol .icon { width: 20px; }
   .header-login { min-width: 44px; padding: 8px; }
   .header-login span { display: none; }
+  input:not([type=checkbox],[type=radio]), textarea, select { font-size: 16px; }
   main.shell { padding-top: 13px; min-height: calc(100svh - 208px); }
   .hero { min-height: 397px; align-items: start; border-radius: 17px; background-size: auto 280px; background-position: right 25% bottom -30px; }
   .hero::before { background: linear-gradient(180deg,#071426 7%,#071426 32%,#071426bd 59%,#0714260d 83%); }

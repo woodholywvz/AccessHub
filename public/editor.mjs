@@ -27,7 +27,9 @@ export function showEditor({ lang, place, draft }) {
     icon('check', 18) + tx(lang, 'publish') + '</button></div><div class="editor-layout"><div><section class="surface editor-panel">' +
     '<form id="publication-form" data-form="publication"><h2>' + tx(lang, 'accessibility') + '</h2><label><span>' + tx(lang, 'description') +
     '</span><textarea name="description" rows="3" maxlength="2000" data-draft-description>' + esc(draft.description) + '</textarea></label>' +
-    checks(lang, draft.features, features, 'feature-') + errorSlot() + '</form></section><section class="surface editor-panel"><div class="panel-heading"><h2>' +
+    checks(lang, draft.features, features, 'feature-') + (place.claimRequired ? '<label><span>' + tx(lang, 'claimCode') +
+      '</span><input name="claim" value="' + esc(draft.claim || '') + '" maxlength="43" autocomplete="off" required><small>' + tx(lang, 'claimHint') +
+      '</small></label>' : '') + errorSlot() + '</form></section><section class="surface editor-panel"><div class="panel-heading"><h2>' +
     tx(lang, 'floors') + '</h2><button class="button secondary small" data-action="editor-floor-add"' + (plan.floors.length >= 5 ? ' disabled' : '') + '>' +
     icon('plus', 16) + tx(lang, 'addFloor') + '</button></div><div class="floor-editor-controls"><label><span>' + tx(lang, 'floor') +
     '</span><select data-editor-floor>' + plan.floors.map(item => '<option value="' + esc(item.id) + '"' + selected(item.id === floor.id) +
@@ -43,9 +45,9 @@ export function showEditor({ lang, place, draft }) {
     icon('plus', 17) + tx(lang, 'addPoint') + '</button></form>' + (current.length ? '<ul class="editor-items">' + current.map(node =>
       '<li><span>' + esc(node.name) + '</span>' + remove(lang, 'editor-point-remove', node.id) + '</li>').join('') + '</ul>' : '') +
     '</section><section class="surface editor-panel"><h2>' + tx(lang, 'passages') + '</h2>' + (plan.nodes.length > 1 ?
-      '<form data-form="passage"><div class="field-grid"><label><span>' + tx(lang, 'from') + '</span><select name="from">' + options +
-      '</select></label><label><span>' + tx(lang, 'to') + '</span><select name="to">' + options +
-      '</select></label></div><label><span>' + tx(lang, 'kind') + '</span><select name="kind">' + kindOptions +
+      '<form data-form="passage"><div class="field-grid"><label><span>' + tx(lang, 'from') + '</span><select name="from" aria-label="' + tx(lang, 'from') + '">' + options +
+      '</select></label><label><span>' + tx(lang, 'to') + '</span><select name="to" aria-label="' + tx(lang, 'to') + '">' + options +
+      '</select></label></div><label><span>' + tx(lang, 'kind') + '</span><select name="kind" aria-label="' + tx(lang, 'kind') + '">' + kindOptions +
       '</select></label><div class="field-grid"><label><span>' + tx(lang, 'width') + '</span><input name="width" type="number" min="20" max="1000" required></label>' +
       '<label><span>' + tx(lang, 'length') + '</span><input name="length" type="number" min="1" max="2000" step="0.1" required></label></div>' +
       checks(lang, [], ['handrails', 'tactile']) + errorSlot() + '<button class="button secondary small"' + (plan.edges.length >= 300 ? ' disabled' : '') + '>' +

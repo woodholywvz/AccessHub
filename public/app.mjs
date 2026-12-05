@@ -32,6 +32,7 @@ const state = {
 let toastTimer;
 let modalOpener;
 let afterLogin = '';
+let placeRequest;
 
 function alertUser(key, error = false) {
   clearTimeout(toastTimer);
@@ -42,7 +43,10 @@ function alertUser(key, error = false) {
 }
 function formError(form, key) {
   const slot = form.querySelector('.form-error');
-  if (!slot) return alertUser(key, true);
+  if (!slot) {
+    if (key) alertUser(key, true);
+    return;
+  }
   slot.hidden = !key;
   slot.textContent = key ? t(state.lang, key) : '';
 }
@@ -63,7 +67,7 @@ function header(lang) {
     icon('globe', 18) + '<select id="language" aria-label="' + tx(lang, 'language') + '">' + options + '</select>' + icon('down', 13) + '</label>' +
     iconButton('theme', state.theme === 'dark' ? 'sun' : 'moon', t(lang, state.theme === 'dark' ? 'light' : 'dark')) +
     (state.user ? '<a class="avatar" href="#/profile" aria-label="' + tx(lang, 'profile') + '">' + esc(state.user.name[0]?.toUpperCase()) +
-      '</a>' : '<button class="button header-login" data-action="login">' + icon('user', 17) + '<span>' + tx(lang, 'signIn') +
+      '</a>' : '<button class="button header-login" data-action="login" aria-label="' + tx(lang, 'signIn') + '">' + icon('user', 17) + '<span>' + tx(lang, 'signIn') +
       '</span></button>') + '</div></div></header>';
 }
 
@@ -140,9 +144,10 @@ function syncDetail(place, previous = {}) {
 async function loadPlace({ reset = false } = {}) {
   const view = state.view, id = state.id, lang = state.lang;
   const previous = !reset ? state.detail : {};
-  const current = () => state.view === view && state.id === id && state.lang === lang;
+  const request = placeRequest = {};
+  const current = () => placeRequest === request && state.view === view && state.id === id && state.lang === lang;
   try {
-    const { place } = await api('place/' + encodeURIComponent(id) + '?lang=' + lang);
+    const { place } = await api('place/' + encodeURIComponent(id) + '?lang=' + lang + (view === 'edit' ? '&mode=edit' : ''));
     if (!current()) return;
     if (view === 'edit' && !place.canEdit) throw new Error('forbidden');
     state.error = '';
@@ -213,7 +218,7 @@ async function refreshReports() {
   if (state.view !== 'place' || !state.place || dialog.open || document.hidden) return;
   const place = state.place;
   try {
-    const { reports } = await api('place/' + encodeURIComponent(place.id) + '/reports');
+    const { reports } = await api('place/' + encodeURIComponent(place.planScope || place.id) + '/reports');
     if (state.place !== place || JSON.stringify(place.reports || []) === JSON.stringify(reports)) return;
     place.reports = reports;
     render();
@@ -272,7 +277,7 @@ async function action(name, button) {
       break;
     case 'moderate': {
       const place = state.place;
-      const result = await api('place/' + place.id + '/reports/' + data.id, 'PATCH', { status: data.value });
+      const result = await api('place/' + (place.planScope || place.id) + '/reports/' + data.id, 'PATCH', { status: data.value });
       if (state.place === place) { place.reports = result.reports; render(); }
       break;
     }
@@ -369,6 +374,7 @@ document.addEventListener('change', event => change(event).catch(error => alertU
 document.addEventListener('input', event => {
   const target = event.target;
   if (target.hasAttribute('data-draft-description')) state.draft.description = target.value;
+  if (target.name === 'claim' && target.form?.id === 'publication-form') state.draft.claim = target.value;
   if (target.name?.startsWith('feature-') && target.form?.id === 'publication-form') {
     state.draft.features = [...new FormData(target.form).keys()].filter(key => key.startsWith('feature-')).map(key => key.slice(8));
   }
@@ -423,7 +429,7 @@ async function submit(form) {
   }
   if (kind === 'report') {
     const place = state.place;
-    const { reports } = await api('place/' + place.id + '/reports?lang=' + state.lang, 'POST', {
+    const { reports } = await api('place/' + (place.planScope || place.id) + '/reports?lang=' + state.lang, 'POST', {
       edgeId: values.edgeId || '', location: values.location, description: values.description, photo: await fileData(values.photo)
     });
     if (state.place !== place) return;
@@ -437,7 +443,7 @@ async function submit(form) {
   if (kind === 'publication') {
     const id = state.id;
     const draft = state.draft;
-    await api('place/' + id + '?lang=' + state.lang, 'PUT', { ...draft, description: values.description });
+    await api('place/' + id + '?lang=' + state.lang, 'PUT', { ...draft, claim: values.claim, description: values.description });
     if (state.draft !== draft) return;
     alertUser('published');
     location.hash = placeLink(id);

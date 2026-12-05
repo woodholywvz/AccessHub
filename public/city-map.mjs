@@ -67,6 +67,10 @@ export class CityMap {
         this.status = 'ready';
         this.update();
       });
+      map.once('styleloaderror', () => {
+        clearTimeout(timeout);
+        if (this.map === map) this.fail();
+      });
       map.on('click', event => {
         const id = String(event.targetData?.id ?? event.target?.id ?? '').split('_')[0];
         if (/^\d{4,22}$/.test(id)) location.hash = placeLink(id);

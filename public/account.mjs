@@ -18,7 +18,7 @@ export function profilePage({ lang, user }) {
     '</button></section><div><form class="surface profile-form" data-form="profile"><h2>' + tx(lang, 'needs') + '</h2><p>' + tx(lang, 'needsText') +
     '</p><label><span>' + tx(lang, organization ? 'orgName' : 'name') + '</span><input name="name" value="' + esc(user.name) +
     '" maxlength="90" required autocomplete="name"></label><label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
-    esc(user.needs.width || '') + '" aria-describedby="width-hint"><small id="width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
+    esc(user.needs.width || '') + '" aria-label="' + tx(lang, 'minWidth') + '" aria-describedby="width-hint"><small id="width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
     checks(lang, user.needs, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button></form>' +
     (organization ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
       '</p><a class="button secondary" href="#/map">' + icon('map', 18) + tx(lang, 'explore') + '</a></section>' : '') + '</div></div>';
@@ -42,12 +42,13 @@ function auth({ lang, modal }) {
 function report({ lang, place }) {
   const edges = place.plan?.edges || [];
   return '<h2 id="modal-title">' + tx(lang, 'report') + '</h2><p>' + tx(lang, 'reportHint') +
-    '</p><form data-form="report">' + (edges.length ? '<label><span>' + tx(lang, 'placeOnPlan') + '</span><select name="edgeId"><option value="">' +
+    '</p><form data-form="report">' + (edges.length ? '<label><span>' + tx(lang, 'placeOnPlan') + '</span><select name="edgeId" aria-label="' + tx(lang, 'placeOnPlan') + '"><option value="">' +
     tx(lang, 'otherLocation') + '</option>' + edges.map(edge => '<option value="' + esc(edge.id) + '">' + esc(edgeName(place, edge, lang)) +
     '</option>').join('') + '</select></label>' : '') + '<label data-report-location><span>' + tx(lang, 'location') +
     '</span><input name="location" maxlength="160" required></label><label><span>' + tx(lang, 'description') +
     '</span><textarea name="description" required maxlength="700" rows="3"></textarea></label><label><span>' +
-    tx(lang, 'photo') + '</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required><small>' + tx(lang, 'fileFormats') +
+    tx(lang, 'photo') + '</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-label="' +
+    tx(lang, 'photo') + '" aria-describedby="photo-hint" required><small id="photo-hint">' + tx(lang, 'fileFormats') +
     '</small></label>' + errorSlot() + '<button class="button primary">' + tx(lang, 'send') + '</button></form>';
 }
 

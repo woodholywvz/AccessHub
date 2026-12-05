@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "dev": "node --watch --env-file-if-exists=.env server/index.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "invite": "node --env-file-if-exists=.env server/claims.mjs"
   }
 }

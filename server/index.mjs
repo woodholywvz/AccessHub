@@ -6,8 +6,10 @@ import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { demos } from '../public/demo.mjs';
+import { findRoute, needs } from '../public/routing.mjs';
 import { catalogId, getPlace, searchPlaces } from './catalog.mjs';
 import { fail, plain, preferences, image, publication } from './validation.mjs';
+import { validInvite } from './claims.mjs';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
 const dataPath = resolve(process.env.ACCESSHUB_DATA || 'data');
@@ -139,9 +141,11 @@ const findDemo = id => demos.find(demo => demo.id === id);
 const published = id => db.prepare('SELECT * FROM publications WHERE place_id = ?').get(id);
 function reportList(id, user, owner) {
   return db.prepare(`
-    SELECT id, edge_id AS edgeId, location, description, photo, status, created
+    SELECT id, edge_id AS edgeId, location, description, status, created, photo <> '' AS hasPhoto
     FROM reports WHERE place_id = ? AND (status IN ('active','resolved') OR user_id = ? OR ?) ORDER BY created DESC
-  `).all(id, user?.id || '', Number(owner));
+  `).all(id, user?.id || '', Number(owner)).map(report => ({
+    ...report, photo: report.hasPhoto ? '/api/place/' + id + '/reports/' + report.id + '/photo' : ''
+  }));
 }
 function localPlace(id, user, includeReports = true) {
   const record = published(id);
@@ -150,9 +154,33 @@ function localPlace(id, user, includeReports = true) {
     ...(record ? { ...JSON.parse(record.data), revision: record.revision } : {}),
     hasOwner: !!record,
     canEdit: user?.role === 'organization' && !findDemo(id) && (!record || owner),
+    claimRequired: !!process.env.ORG_PUBLISH_SECRET && !record,
     canModerate: owner,
     ...(includeReports ? { reports: reportList(id, user, owner) } : {})
   };
+}
+
+function placeData(place, user, forEditor = false, includeReports = true) {
+  const data = localPlace(place.id, user, includeReports);
+  const parent = place.type === 'branch' && place.buildingId && place.buildingId !== place.id ? place.buildingId : '';
+  if (forEditor || data.plan || !parent) return { ...place, ...data };
+  const building = localPlace(parent, user, includeReports);
+  if (!building.plan) return { ...place, ...data };
+  return {
+    ...place, ...data, features: building.features, plan: building.plan, planScope: parent,
+    canModerate: building.canModerate, ...(includeReports ? { reports: building.reports } : {})
+  };
+}
+
+function reportPhoto(res, id, reportId, user) {
+  const row = db.prepare(`SELECT photo FROM reports WHERE place_id = ? AND id = ?
+    AND (status IN ('active','resolved') OR user_id = ? OR ?)`)
+    .get(id, reportId, user?.id || '', Number(!!user && published(id)?.owner_id === user.id));
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(row?.photo || '');
+  if (!match) fail('missingPlace', 404);
+  const bytes = Buffer.from(match[2], 'base64');
+  res.writeHead(200, { 'Content-Type': match[1], 'Content-Length': bytes.length, 'Cache-Control': 'private, no-store' });
+  res.end(bytes);
 }
 
 async function updatePlace(req, res, id, user, lang) {
@@ -166,6 +194,7 @@ async function updatePlace(req, res, id, user, lang) {
   try {
     const record = published(id);
     if (record && record.owner_id !== user.id) fail('forbidden', 403);
+    if (!record && !validInvite(id, user.email, typeof input.claim === 'string' ? input.claim.trim() : '')) fail('badClaim', 403);
     if ((record?.revision || 0) !== input.revision) fail('editConflict', 409);
     db.prepare(`INSERT INTO publications (place_id, owner_id, data) VALUES (?, ?, ?)
       ON CONFLICT(place_id) DO UPDATE SET data = excluded.data, revision = revision + 1`)
@@ -241,20 +270,30 @@ async function api(req, res, url) {
     if (q.length < 2 && !building) return json(res, { items: [], more: false });
     const search = await searchPlaces({
       q, building, lang, city: url.searchParams.get('city'),
-      page: Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('page')) || 1)))
+      page: Math.max(1, Math.min(1_000_000, Math.floor(Number(url.searchParams.get('page')) || 1)))
     });
+    const profile = user && JSON.parse(user.needs);
     const items = search.items.map(place => {
-      const own = localPlace(place.id, user, false);
-      return { ...place, features: own.features || [], hasPlan: !!own.plan };
+      const data = placeData(place, user, false, false);
+      const plan = data.plan;
+      const blocked = new Set(db.prepare("SELECT edge_id FROM reports WHERE place_id = ? AND status = 'active'")
+        .all(data.planScope || place.id).map(row => row.edge_id));
+      const routeFit = !!plan && !!profile && (!profile.width && !needs.some(key => profile[key]) ||
+        plan.nodes.slice(1).some(node => findRoute(plan, plan.nodes[0].id, node.id, profile, blocked)));
+      return { ...place, features: data.features, hasPlan: !!plan, routeFit };
     });
     return json(res, { items, more: search.more });
   }
-  const match = /^\/api\/place\/([\w-]+)(?:\/(reports)(?:\/([\w-]+))?)?$/.exec(path);
+  const match = /^\/api\/place\/([\w-]+)(?:\/(reports)(?:\/([\w-]+)(\/photo)?)?)?$/.exec(path);
   if (!match) fail('missingPlace', 404);
-  const [, id, area, reportId] = match;
+  const [, id, area, reportId, photo] = match;
   const demo = findDemo(id);
   if (!demo && !catalogId(id)) fail('missingPlace', 404);
   if (area) {
+    if (photo) {
+      if (method !== 'GET') fail('badRequest', 405);
+      return reportPhoto(res, id, reportId, user);
+    }
     if (method === 'GET' && !reportId) return json(res, { reports: reportList(id, user, !!user && published(id)?.owner_id === user.id) });
     return reports(req, res, id, reportId, user, lang);
   }
@@ -263,7 +302,7 @@ async function api(req, res, url) {
   if (!demo) limit(req, 'catalog', 150, 60_000);
   const place = demo || await getPlace(id, lang);
   if (!place) fail('missingPlace', 404);
-  return json(res, { place: { ...place, ...localPlace(id, user) } });
+  return json(res, { place: placeData(place, user, url.searchParams.get('mode') === 'edit') });
 }
 
 const mime = {

@@ -1,5 +1,5 @@
 import { demos } from './demo.mjs';
-import { local, t } from './i18n.mjs';
+import { t } from './i18n.mjs';
 import { findRoute, needs } from './routing.mjs';
 import { esc, tx, lx, icon, iconButton, placeLink, featureTags, notice, selected } from './ui.mjs';
 
@@ -10,12 +10,12 @@ export const cities = {
 export function suitable(place, profile) {
   if (!profile || (!profile.width && !needs.some(key => profile[key]))) return true;
   if (!needs.every(key => !profile[key] || place.features.includes(key))) return false;
+  if (typeof place.routeFit === 'boolean' && place.hasPlan) return place.routeFit;
   if (!profile.width) return true;
   if (!place.plan) return false;
   const { plan } = place;
   return plan.nodes.some(node => node.id !== plan.nodes[0]?.id && findRoute(plan, plan.nodes[0].id, node.id, profile));
 }
-
 export function placeCard(place, lang) {
   const title = lx(lang, place.title);
   return '<a class="place-card" href="' + placeLink(place.id) + '"><span class="place-icon ' + esc(place.color) + '">' + icon(place.icon, 24) +
@@ -88,8 +88,4 @@ export function discover(state, mapOnly) {
     (mapOnly ? '' : '<section class="org-callout"><span class="place-icon mint">' + icon('building', 24) + '</span><div><h2>' + tx(lang, 'orgHeadline') +
       '</h2><p>' + tx(lang, 'orgText') + '</p></div><button class="button secondary" data-action="organization">' + tx(lang, 'orgAction') + icon('arrow', 18) +
       '</button></section>');
-}
-
-export function markerTitle(lang, place) {
-  return local(lang, place.title);
 }

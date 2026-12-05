@@ -44,7 +44,8 @@ export function publication(value) {
   if (!Array.isArray(plan?.floors) || !Array.isArray(plan?.nodes) || !Array.isArray(plan?.edges)
     || !plan.floors.length || plan.floors.length > 5 || plan.nodes.length > 150 || plan.edges.length > 300) fail('badPlan');
   const floors = plan.floors.map(floor => ({
-    id: identifier(floor.id), label: plain(floor.label, 70), image: image(floor.image)
+    id: identifier(floor.id), label: plain(floor.label, 70), image: image(floor.image),
+    ratio: Number.isFinite(floor.ratio) && floor.ratio >= .15 && floor.ratio <= 10 ? floor.ratio : 1.667
   }));
   if (floors.some(floor => !floor.label)) fail('badPlan');
   const floorIds = unique(floors);
@@ -65,7 +66,7 @@ export function publication(value) {
     || !Number.isFinite(edge.length) || edge.length < 1 || edge.length > 2000 || !kinds.includes(edge.kind))) fail('badPlan');
 
   return {
-    description: plain(value.description, 2000), features: features.filter(key => value.features?.includes?.(key)),
+    description: plain(value.description, 2000), features: Array.isArray(value.features) ? features.filter(key => value.features.includes(key)) : [],
     plan: { floors, nodes, edges }
   };
 }
