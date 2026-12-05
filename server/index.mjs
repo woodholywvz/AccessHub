@@ -12,7 +12,7 @@ import { fail, plain, preferences, image, publication } from './validation.mjs';
 import { validInvite } from './claims.mjs';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
-const dataPath = resolve(process.env.ACCESSHUB_DATA || 'data');
+const dataPath = resolve(process.env.ACCESSHUB_DATA || fileURLToPath(new URL('../data/', import.meta.url)));
 await mkdir(dataPath, { recursive: true });
 const db = new DatabaseSync(resolve(dataPath, 'accesshub.sqlite'));
 db.exec(`
@@ -336,5 +336,6 @@ const server = createServer(async (req, res) => {
 });
 server.requestTimeout = 30_000;
 server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0', () => {
-  console.log('AccessHub: http://localhost:' + server.address().port);
+  const address = server.address();
+  console.log('AccessHub: ' + (typeof address === 'string' ? address : 'http://localhost:' + address.port));
 });
