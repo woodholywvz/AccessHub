@@ -1,12 +1,12 @@
 import { demos } from './demo.mjs';
 import { languages, t } from './i18n.mjs';
-import { needs } from './routing.mjs';
+import { emptyNeeds, needs } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
-import { showPlace } from './place.mjs';
+import { routeFor, showPlace } from './place.mjs';
 import { showEditor, draftFor, starter, newId } from './editor.mjs';
-import { profilePage, modalBody } from './account.mjs';
-import { tx, esc, icon, iconButton, logo, api, fileData, selected, notice, placeLink } from './ui.mjs';
+import { checks, profilePage, modalBody } from './account.mjs';
+import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, selected, notice, placeLink } from './ui.mjs';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -26,6 +26,13 @@ function storedList(key) {
     return Array.isArray(list) ? list : [];
   } catch { return []; }
 }
+function readRequirements() {
+  try {
+    const saved = JSON.parse(stored('visit-requirements', '{}'));
+    const width = Number.isInteger(saved?.width) && saved.width >= 40 && saved.width <= 300 ? saved.width : 0;
+    return Object.fromEntries([['width', width], ...needs.map(key => [key, saved?.[key] === true])]);
+  } catch { return emptyNeeds; }
+}
 const savedLang = stored('lang', 'ru');
 const savedCity = stored('city', 'almaty');
 const isCatalog = view => view === 'home' || view === 'map';
@@ -36,6 +43,7 @@ const state = {
   view: 'home', id: '', query: '', filter: 'all', search: emptyList(), inside: emptyList(),
   pane: 'list', area: '', mapSelection: '', catalogScroll: 0,
   bookmarks: storedList('bookmarks').filter(place => place?.id), recent: storedList('recent').filter(item => typeof item === 'string'),
+  guestNeeds: readRequirements(),
   user: null, identity: null, methods: null, hosted: !!document.querySelector('meta[name="accesshub-identity"]'),
   mapKey: '', booted: false, place: null, detail: {}, draft: null, modal: null, error: ''
 };
@@ -43,6 +51,12 @@ let toastTimer;
 let modalOpener;
 let afterLogin = '';
 let placeRequest;
+let reportRequest;
+let lastHash;
+
+function currentRequirements() {
+  return state.detail.requirements || state.user?.needs || state.guestNeeds;
+}
 
 function alertUser(key, error = false) {
   clearTimeout(toastTimer);
@@ -93,10 +107,13 @@ function page() {
   const { view, lang, place, error } = state;
   if (isCatalog(view)) return discover(state);
   if (view === 'saved') return savedPlaces(state);
-  if (view === 'profile') return profilePage(state);
+  if (view === 'profile') return profilePage(state) + (state.user ? '' :
+    '<section class="surface profile-guest"><h2>' + tx(lang, 'routeRequirements') + '</h2><p>' +
+    tx(lang, 'guestRequirements') + '</p><button class="button secondary" data-action="route-requirements">' +
+    tx(lang, 'changeRequirements') + '</button></section>');
   if (error) return '<a href="#/map" class="text-back">' + icon('back', 19) + tx(lang, 'back') + '</a>' + notice(lang, error, 'warning');
   if (!place) return '<p class="loading" role="status">' + tx(lang, 'loading') + '</p>';
-  return view === 'edit' ? showEditor(state) : showPlace(state);
+  return view === 'edit' ? showEditor(state) : showPlace({ ...state, requirements: currentRequirements() });
 }
 
 function restoreFocus(previous) {
@@ -105,11 +122,16 @@ function restoreFocus(previous) {
   const attr = Object.keys(data).includes('routeField') ? 'route-field' :
     Object.keys(data).includes('action') ? 'action' : '';
   const value = attr === 'route-field' ? data.routeField : data.action;
+  const containers = ['.visit-panel', '.route-card', '.profile-guest'];
+  const container = containers.find(selector => previous.closest(selector));
   const selector = previous.id ? '#' + CSS.escape(previous.id) :
     attr ? '[data-' + attr + '="' + CSS.escape(value) + '"]' +
       (data.value ? '[data-value="' + CSS.escape(data.value) + '"]' : '') +
       (data.id ? '[data-id="' + CSS.escape(data.id) + '"]' : '') : '';
-  if (selector) app.querySelector(selector)?.focus({ preventScroll: true });
+  if (selector) {
+    const next = container ? app.querySelector(container)?.querySelector(selector) : null;
+    (next || app.querySelector(selector))?.focus({ preventScroll: true });
+  }
 }
 
 function render({ refocus = true } = {}) {
@@ -168,10 +190,22 @@ function submitCatalog(q, { area = '', rememberQuery = true } = {}) {
 function openModal(type, options = {}) {
   if (!dialog.open) modalOpener = document.activeElement;
   state.modal = { type, ...options };
-  dialog.innerHTML = modalBody(state);
+  dialog.innerHTML = type === 'route-requirements' ? requirementForm(state.lang) : modalBody(state);
   if (!dialog.open) dialog.showModal();
   if (type === 'about') dialog.querySelector('button').focus();
   else dialog.querySelector('form input:not([type=radio]), form select')?.focus();
+}
+
+function requirementForm(lang) {
+  const profile = currentRequirements();
+  return '<button type="button" class="icon-button modal-close" data-action="modal-close" aria-label="' + tx(lang, 'close') +
+    '">' + icon('close', 20) + '</button><h2 id="modal-title">' + tx(lang, 'routeRequirements') + '</h2><p>' +
+    tx(lang, state.user ? 'visitOverride' : 'guestRequirements') + '</p><form data-form="route-requirements">' +
+    '<label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
+    esc(profile.width || '') + '" aria-describedby="visit-width-hint"><small id="visit-width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
+    checks(lang, profile, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button>' +
+    (state.detail.requirements && state.user ? '<button class="text-button" type="button" data-action="route-use-profile">' +
+    tx(lang, 'useProfileRequirements') + '</button>' : '') + '</form>';
 }
 
 function closeModal() {
@@ -189,28 +223,34 @@ function applyAuth(result) {
 function syncDetail(place, previous = {}) {
   const nodes = place.plan?.nodes || [];
   const same = id => nodes.some(node => node.id === id);
-  const from = same(previous.from) ? previous.from : nodes[0]?.id;
-  const to = same(previous.to) && previous.to !== from ? previous.to : place.demo ? 'desk' : nodes.find(node => node.id !== from)?.id;
+  const from = same(previous.from) ? previous.from : place.demo ? nodes[0]?.id : undefined;
+  const fallback = place.demo ? (from !== 'desk' ? 'desk' : nodes.find(node => node.id !== from)?.id) : undefined;
+  const to = same(previous.to) && previous.to !== from ? previous.to : fallback;
   const floor = place.plan?.floors.some(floor => floor.id === previous.floor)
     ? previous.floor : nodes.find(node => node.id === from)?.floor || place.plan?.floors[0]?.id;
-  return { from, to, floor, closed: previous.closed ?? false };
+  const linkMissing = previous.linkMissing || !!previous.shared && (previous.from !== from || previous.to !== to);
+  const guide = previous.to === to && same(previous.guide?.at) ? previous.guide : null;
+  return { from, to, floor, closed: previous.closed ?? false, guide, requirements: previous.requirements, linkMissing };
 }
 
 async function loadPlace({ reset = false } = {}) {
   const view = state.view, id = state.id, lang = state.lang;
-  const previous = !reset ? state.detail : {};
   const request = placeRequest = {};
   const current = () => placeRequest === request && state.view === view && state.id === id && state.lang === lang;
   try {
     const { place } = await api('place/' + encodeURIComponent(id) + '?lang=' + lang + (view === 'edit' ? '&mode=edit' : ''));
     if (!current()) return;
     if (view === 'edit' && !place.canEdit) throw new Error('forbidden');
+    const previous = state.detail;
     state.error = '';
     state.place = place;
     state.detail = syncDetail(place, previous);
     if (view === 'edit' && (reset || !state.draft)) state.draft = draftFor(place, lang);
     render();
-    if (view === 'place' && place.type === 'building') runSearch('inside', '', false);
+    if (view === 'place' && place.type === 'building' && (reset || state.inside.page === 0 || previous.shared)) {
+      runSearch('inside', state.inside.q, false);
+    }
+    if (previous.shared) focusSection('route-panel');
   } catch (error) {
     if (!current()) return;
     if (view === 'place' && state.place?.demo) return;
@@ -219,23 +259,35 @@ async function loadPlace({ reset = false } = {}) {
   }
 }
 
+function focusSection(id) {
+  const section = document.getElementById(id);
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: 'start' });
+}
+
 function readRoute() {
-  const [, view = '', id = ''] = /^#\/([^/]*)\/?([\w-]*)$/.exec(location.hash) || [];
+  if (lastHash === location.hash) return;
+  lastHash = location.hash;
+  const [path, query] = lastHash.split('?', 2);
+  const [, view = '', id = ''] = /^#\/([^/]*)\/?([\w-]*)$/.exec(path) || [];
   const next = ['map', 'profile', 'saved'].includes(view) ? view : ['place', 'edit'].includes(view) && id ? view : 'home';
-  if (state.view === next && state.id === id && app.hasChildNodes()) return;
   if (isCatalog(state.view) && !isCatalog(next)) state.catalogScroll = window.scrollY;
   if (next === 'map') state.pane = 'map';
   state.view = next;
   state.id = id;
   state.error = '';
   state.place = next === 'place' ? demos.find(place => place.id === id) || null : null;
-  state.detail = state.place ? syncDetail(state.place) : {};
+  const options = new URLSearchParams(query);
+  const shared = next === 'place' && options.has('from') && options.has('to');
+  const detail = shared ? { from: options.get('from'), to: options.get('to'), shared } : {};
+  state.detail = state.place ? syncDetail(state.place, detail) : detail;
   state.inside = emptyList();
   state.draft = null;
   if (dialog.open) closeModal();
   render({ refocus: false });
   window.scrollTo(0, isCatalog(next) ? state.catalogScroll : 0);
   document.querySelector('#main').focus({ preventScroll: true });
+  if (state.place && shared) focusSection('route-panel');
   if (['place', 'edit'].includes(next)) loadPlace({ reset: true });
   if (isCatalog(next) && state.search.reload && !state.search.loading) runSearch('search', state.query, false);
 }
@@ -276,12 +328,47 @@ async function runSearch(type, q, append) {
 async function refreshReports() {
   if (state.view !== 'place' || !state.place || dialog.open || document.hidden) return;
   const place = state.place;
+  const request = reportRequest = {};
+  const current = () => state.place === place && reportRequest === request;
   try {
     const { reports } = await api('place/' + encodeURIComponent(place.planScope || place.id) + '/reports');
-    if (state.place !== place || JSON.stringify(place.reports || []) === JSON.stringify(reports)) return;
-    place.reports = reports;
+    if (!current()) return;
+    const guide = state.detail.guide;
+    const wasStale = guide?.stale;
+    if (guide) guide.stale = false;
+    if (JSON.stringify(place.reports || []) !== JSON.stringify(reports)) {
+      updateGuide(() => { place.reports = reports; });
+      render();
+    } else if (wasStale) render();
+  } catch {
+    const guide = state.detail.guide;
+    if (!current() || place.demo || !guide || guide.stale) return;
+    guide.stale = true;
     render();
-  } catch {}
+  }
+}
+
+function activeRoute() {
+  return routeFor(state.place, state.detail, currentRequirements()).route;
+}
+
+function updateGuide(update) {
+  const guide = state.detail.guide;
+  const signature = () => activeRoute()?.segments.map(segment => segment.id).join('|');
+  const before = guide ? signature() : null;
+  update();
+  if (guide && before !== signature()) guide.updated = true;
+}
+
+async function sharePlace(hash, label) {
+  const url = new URL(hash, location.origin + '/').href;
+  if (navigator.share) {
+    try { await navigator.share({ title: t(state.lang, label), url }); }
+    catch (error) { if (error.name !== 'AbortError') throw error; }
+  } else if (navigator.clipboard) {
+    await navigator.clipboard.writeText(url);
+    alertUser('linkCopied');
+  } else window.prompt(t(state.lang, label), url);
 }
 
 function removeNodes(ids) {
@@ -366,22 +453,48 @@ async function action(name, button) {
       break;
     case 'bookmark': bookmark(data.id); break;
     case 'jump-section': {
-      const section = document.getElementById(data.value);
-      section?.focus({ preventScroll: true });
-      section?.scrollIntoView({ block: 'start' });
+      focusSection(data.value);
       break;
     }
-    case 'share-place': {
-      const url = new URL(placeLink(state.place.id), location.origin + '/').href;
-      if (navigator.share) {
-        try { await navigator.share({ url }); }
-        catch (error) { if (error.name !== 'AbortError') throw error; }
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(url);
-        alertUser('linkCopied');
-      } else window.prompt(t(state.lang, 'share'), url);
+    case 'share-place': await sharePlace(placeLink(state.place.id), 'share'); break;
+    case 'share-route': {
+      const { from, to } = state.detail;
+      if (!from || !to) break;
+      await sharePlace(placeLink(state.place.id) + '?' + new URLSearchParams({ from, to }), 'shareRoute');
       break;
     }
+    case 'route-requirements': openModal('route-requirements'); break;
+    case 'route-use-profile':
+      updateGuide(() => { delete state.detail.requirements; });
+      closeModal();
+      render();
+      alertUser('saved');
+      break;
+    case 'guide-start': {
+      const route = activeRoute();
+      if (!route) break;
+      state.detail.guide = { at: route.points[0].id };
+      state.detail.floor = route.points[0].floor;
+      render();
+      focusSection('guide-step');
+      await refreshReports();
+      break;
+    }
+    case 'guide-next': {
+      const next = state.detail.guide && activeRoute()?.points[1];
+      if (!next || next.id !== data.value) break;
+      state.detail.guide.at = next.id;
+      state.detail.guide.updated = false;
+      state.detail.floor = next.floor;
+      render();
+      focusSection('guide-step');
+      break;
+    }
+    case 'guide-stop':
+      state.detail.guide = null;
+      render();
+      focusSection('route-panel');
+      break;
     case 'filter':
       state.filter = data.value;
       render();
@@ -389,7 +502,10 @@ async function action(name, button) {
     case 'more': await runSearch('search', state.query, true); break;
     case 'inside-more': await runSearch('inside', state.inside.q, true); break;
     case 'floor': state.detail.floor = data.value; render(); break;
-    case 'toggle-passage': state.detail.closed = !state.detail.closed; render(); break;
+    case 'toggle-passage':
+      updateGuide(() => { state.detail.closed = !state.detail.closed; });
+      render();
+      break;
     case 'report':
       if (state.user) openModal('report');
       else { afterLogin = 'report'; openModal('login'); }
@@ -397,7 +513,11 @@ async function action(name, button) {
     case 'moderate': {
       const place = state.place;
       const result = await api('place/' + (place.planScope || place.id) + '/reports/' + data.id, 'PATCH', { status: data.value });
-      if (state.place === place) { place.reports = result.reports; render(); }
+      if (state.place === place) {
+        reportRequest = null;
+        updateGuide(() => { place.reports = result.reports; });
+        render();
+      }
       break;
     }
     case 'editor-floor-add': {
@@ -464,8 +584,9 @@ async function change(event) {
     await submitCatalog(target.form?.elements.q.value.trim() || '', { rememberQuery: false });
   } else if (target.dataset.routeField) {
     const field = target.dataset.routeField;
-    state.detail[field] = target.value;
-    if (field === 'from') state.detail.floor = state.place.plan.nodes.find(node => node.id === target.value)?.floor;
+    state.detail[field] = target.value || undefined;
+    state.detail.linkMissing = false;
+    if (field === 'from' || !state.detail.from) state.detail.floor = state.place.plan.nodes.find(node => node.id === target.value)?.floor;
     render();
   } else if (target.name === 'edgeId' && target.form?.dataset.form === 'report') {
     const label = dialog.querySelector('[data-report-location]');
@@ -508,6 +629,21 @@ async function submit(form) {
   const kind = form.dataset.form;
   if (kind === 'search') return submitCatalog(values.q.trim());
   if (kind === 'inside') return runSearch(kind, values.q.trim(), false);
+  if (kind === 'route-requirements') {
+    const profile = Object.fromEntries([['width', Number(values.width || 0)], ...needs.map(key => [key, data.has(key)])]);
+    if (!Number.isInteger(profile.width) || (profile.width !== 0 && (profile.width < 40 || profile.width > 300))) throw new Error('badWidth');
+    updateGuide(() => {
+      if (state.user) state.detail.requirements = profile;
+      else {
+        state.guestNeeds = profile;
+        remember('visit-requirements', JSON.stringify(profile));
+      }
+    });
+    closeModal();
+    render();
+    alertUser('saved');
+    return;
+  }
   if (kind === 'point') {
     if (!values.name.trim()) throw new Error('badPlan');
     state.draft.plan.nodes.push({
@@ -563,7 +699,8 @@ async function submit(form) {
       edgeId: values.edgeId || '', location: values.location, description: values.description, photo: await fileData(values.photo)
     });
     if (state.place !== place) return;
-    place.reports = reports;
+    reportRequest = null;
+    updateGuide(() => { place.reports = reports; });
     closeModal();
     render();
     document.querySelector('[data-action="report"]')?.focus({ preventScroll: true });
@@ -607,6 +744,7 @@ matchMedia('(max-width: 720px)').addEventListener('change', () => {
   if (isCatalog(state.view)) render();
 });
 setInterval(refreshReports, 25_000);
+document.addEventListener('visibilitychange', refreshReports);
 readRoute();
 api('bootstrap').then(async result => {
   applyAuth(result);

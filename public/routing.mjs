@@ -2,6 +2,7 @@ export const features = ['stepFree', 'ramp', 'handrails', 'tactile', 'elevator',
 export const needs = features.filter(feature => feature !== 'restroom');
 export const kinds = ['corridor', 'ramp', 'stairs', 'elevator'];
 export const emptyNeeds = Object.freeze({ width: 0 });
+export const hasNeeds = (profile = emptyNeeds) => !!profile.width || needs.some(key => profile[key]);
 
 export function nodeName(node, lang) {
   return typeof node?.name === 'object' ? node.name[lang] || node.name.ru : node?.name;
@@ -56,4 +57,12 @@ export function findRoute(plan, start, finish, profile = emptyNeeds, blocked = n
     current = step.current;
   }
   return { points, segments, distance: distance.get(finish) };
+}
+
+export function explainNoRoute(plan, from, to, profile = emptyNeeds, blocked = new Set()) {
+  if (!findRoute(plan, from, to)) return 'routeNotConnected';
+  if (blocked.size && findRoute(plan, from, to, profile)) return 'routeBlocked';
+  if (blocked.size && !findRoute(plan, from, to, emptyNeeds, blocked)) return 'routeBlocked';
+  if (profile.width && findRoute(plan, from, to, { ...profile, width: 0 }, blocked)) return 'routeTooNarrow';
+  return 'routeConditions';
 }

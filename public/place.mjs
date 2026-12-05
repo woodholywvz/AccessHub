@@ -1,4 +1,4 @@
-import { emptyNeeds, findRoute, needs, nodeName } from './routing.mjs';
+import { emptyNeeds, explainNoRoute, findRoute, hasNeeds, needs, nodeName } from './routing.mjs';
 import { t } from './i18n.mjs';
 import { esc, tx, lx, icon, iconButton, selected, placeLink, editLink, featureTags, notice } from './ui.mjs';
 import { placeCard } from './discover.mjs';
@@ -6,7 +6,8 @@ import { placeCard } from './discover.mjs';
 export function routeFor(place, detail, profile = emptyNeeds) {
   const blocked = new Set(place.reports?.filter(report => report.status === 'active' && report.edgeId).map(report => report.edgeId));
   if (detail.closed) blocked.add('main-hall');
-  return { blocked, route: place.plan ? findRoute(place.plan, detail.from, detail.to, profile, blocked) : null };
+  const from = detail.guide?.at || detail.from;
+  return { blocked, route: place.plan ? findRoute(place.plan, from, detail.to, profile, blocked) : null };
 }
 
 const shape = (x, y, w, h, kind = '') => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="12" class="room ' + kind + '"/>';
@@ -18,7 +19,7 @@ function demoLayout() {
     '<path d="M81 454h243m135 0h200m135 0h119M370 247v177m109-177v32m195-32v183m120-182v44m-714-59h242" class="plan-detail"/>';
 }
 
-export function planDiagram(lang, plan, floor, { demo = false, route = null, from, to, blocked = new Set(), editor = false } = {}) {
+export function planDiagram(lang, plan, floor, { demo = false, route = null, from, to, next, blocked = new Set(), editor = false } = {}) {
   const points = plan.nodes.filter(node => node.floor === floor.id);
   const nodes = new Map(points.map(point => [point.id, point]));
   const visible = plan.edges.filter(edge => nodes.has(edge.from) && nodes.has(edge.to));
@@ -40,8 +41,8 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
     visible.filter(edge => highlight.has(edge.id)).map(edge => line(edge, 'route-line')).join('') + '</svg>' + crosses +
     points.map(point => {
       const endpoint = point.id === from || point.id === to;
-      const labeled = endpoint || editor || (demo && ['restroom', 'exit'].includes(point.id));
-      return '<span class="plan-node ' + (endpoint ? 'endpoint' : '') + '" style="left:' + point.x + '%;top:' + point.y + '%">' +
+      const labeled = endpoint || point.id === next || editor || (demo && ['restroom', 'exit'].includes(point.id));
+      return '<span class="plan-node ' + (endpoint ? 'endpoint' : point.id === next ? 'next-point' : '') + '" style="left:' + point.x + '%;top:' + point.y + '%">' +
         (point.id === from ? '<span>A</span>' : point.id === to ? '<span>B</span>' : '') +
         (labeled ? '<span class="plan-node-label">' + esc(nodeName(point, lang)) + '</span>' : '') + '</span>';
     }).join('') + '</div>';
@@ -53,40 +54,75 @@ function floorSelect(lang, plan, current) {
     '" aria-pressed="' + (floor.id === current) + '">' + icon('layers', 16) + lx(lang, floor.label) + '</button>').join('') + '</div>';
 }
 
+function routeGuide(lang, plan, detail, route) {
+  const { at, updated, stale } = detail.guide;
+  const current = plan.nodes.find(node => node.id === at);
+  const next = route?.points[1];
+  const segment = route?.segments[0];
+  const floor = next && plan.floors.find(item => item.id === next.floor);
+  return '<div class="route-guide">' +
+    '<p class="guide-update" role="status">' + (stale ? tx(lang, 'guideStale') : updated ? tx(lang, 'guideUpdated') : '') + '</p>' +
+    '<div id="guide-step" tabindex="-1">' +
+    (at === detail.to ? '<p>' + tx(lang, 'routeArrived') + '</p><h3>' + esc(nodeName(current, lang)) + '</h3>' :
+      '<p>' + tx(lang, 'currentPoint') + ' · ' + esc(nodeName(current, lang)) + '</p>' +
+      (next ? '<p class="guide-next">' + tx(lang, 'nextPoint') + '</p><h3>' + esc(nodeName(next, lang)) + '</h3>' +
+        '<p>' + (plan.floors.length > 1 ? lx(lang, floor?.label) + ' · ' : '') +
+        tx(lang, segment.kind) + ' · ' + formatDistance(lang, segment.length) + '</p>' : '')) + '</div>' +
+    '<div class="guide-actions">' + (next ? '<button class="button primary" data-action="guide-next" data-value="' + esc(next.id) + '">' +
+    tx(lang, 'nextReached') + '</button>' : '') +
+    '<button class="button secondary" data-action="guide-stop">' + tx(lang, 'finishGuide') + '</button></div></div>';
+}
+
+const formatDistance = (lang, length) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(length) + ' ' + tx(lang, 'meter');
+
 function planSection(lang, place, detail, profile) {
   const plan = place.plan;
   if (!plan?.floors?.length) return '<section class="surface no-plan"><span class="place-icon blue">' + icon('layers', 25) + '</span><div><h2>' +
     tx(lang, 'noPlan') + '</h2><p>' + tx(lang, 'noPlanText') + '</p></div></section>';
   const floor = plan.floors.find(item => item.id === detail.floor) || plan.floors[0];
   const { route, blocked } = routeFor(place, detail, profile);
-  const options = (current, excluded) => plan.nodes.map(node => '<option value="' + esc(node.id) + '"' + selected(current === node.id) +
+  const options = (current, excluded) => '<option value="">' + tx(lang, 'chooseRoutePoint') + '</option>' + plan.nodes.map(node => '<option value="' + esc(node.id) + '"' + selected(current === node.id) +
     (excluded === node.id ? ' disabled' : '') + '>' + esc(nodeName(node, lang)) +
     (plan.floors.length > 1 ? ' · ' + lx(lang, plan.floors.find(item => item.id === node.floor)?.label) : '') + '</option>').join('');
-  const prefs = profile && (profile.width || needs.some(key => profile[key])) ?
+  const prefs = hasNeeds(profile) ?
     '<div class="tags route-needs">' + (profile.width ? '<span class="tag">≥ ' + profile.width + ' ' + tx(lang, 'centimeters') + '</span>' : '') +
     featureTags(lang, needs.filter(key => profile[key])) + '</div>' : '';
-  const info = route ? '<div class="route-result" aria-live="polite"><span class="distance-label">' + tx(lang, 'duration') +
-    '</span><strong class="distance">' + new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(route.distance) + ' ' + tx(lang, 'meter') +
-    '</strong><h3>' + tx(lang, 'routeSteps') + '</h3><ol class="steps">' + route.points.map((node, i) => {
-      const transition = i > 0 && node.floor !== route.points[i - 1].floor;
+  const guiding = !!detail.guide;
+  const from = detail.guide?.at || detail.from;
+  const ready = !!(from && detail.to);
+  const info = route ? '<div class="route-result"><span class="distance-label">' + tx(lang, guiding ? 'remainingDistance' : 'duration') +
+    '</span><strong class="distance">' + formatDistance(lang, route.distance) +
+    '</strong><p>' + tx(lang, 'narrowestPassage') + ' · ' + Math.min(...route.segments.map(segment => segment.width)) +
+    ' ' + tx(lang, 'centimeters') + '</p>' +
+    '<details class="route-steps"><summary>' + tx(lang, 'routeSteps') + '</summary><ol class="steps">' + route.points.map((node, i) => {
+      const segment = route.segments[i - 1];
+      const floor = plan.floors.find(item => item.id === node.floor);
       return '<li><span><strong>' + esc(nodeName(node, lang)) + '</strong>' +
-        (plan.floors.length > 1 ? '<small>' + (transition ? tx(lang, route.segments[i - 1].kind) + ' · ' : '') +
-          lx(lang, plan.floors.find(item => item.id === node.floor)?.label) + '</small>' : '') + '</span></li>';
-    }).join('') + '</ol></div>' :
-    '<div class="route-result" aria-live="polite"><strong>' + tx(lang, 'noRoute') + '</strong><p>' +
-    tx(lang, 'noRouteText') + ' <a href="#/profile">' + tx(lang, 'profile') + '</a></p></div>';
-  return '<div class="plan-layout" id="route-panel" tabindex="-1"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
+        (segment || plan.floors.length > 1 ? '<small>' + [
+          plan.floors.length > 1 ? lx(lang, floor?.label) : '',
+          segment ? tx(lang, segment.kind) + ' · ' + formatDistance(lang, segment.length) : ''
+        ].filter(Boolean).join(' · ') + '</small>' : '') + '</span></li>';
+    }).join('') + '</ol></details></div>' :
+    (!ready || (guiding && detail.guide.at === detail.to) ? '' : '<div class="route-result" role="status"><strong>' + tx(lang, 'noRoute') + '</strong><p>' +
+      tx(lang, explainNoRoute(plan, from, detail.to, profile, blocked)) + '</p></div>');
+  return '<div class="plan-layout' + (guiding ? ' guiding' : '') + '" id="route-panel" tabindex="-1"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
     tx(lang, 'floorPlan') + '</h2></div>' + floorSelect(lang, plan, floor.id) + '</div>' +
-    planDiagram(lang, plan, floor, { demo: place.demo, route, from: detail.from, to: detail.to, blocked }) +
+    planDiagram(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? route?.points[1]?.id : null, blocked }) +
     (place.demo ? '<div class="demo-control">' +
       '<p role="status">' + icon(detail.closed ? 'alert' : 'info', 18) + '<span>' +
       tx(lang, detail.closed ? route?.segments.some(edge => edge.id === 'side-turn') ? 'newRoute' : 'blockage' : 'demoHint') +
       '</span></p><button class="button secondary" data-action="toggle-passage">' +
       tx(lang, detail.closed ? 'demoOpen' : 'demoClose') + '</button></div>' : '') + '</section>' +
     '<section class="surface route-card"><h2>' + icon('route', 22) + tx(lang, 'route') + '</h2>' +
-    (plan.nodes.length > 1 ? '<div class="route-choices"><label><span>' + tx(lang, 'from') + '</span><select data-route-field="from" aria-label="' + tx(lang, 'from') + '">' +
+    (guiding ? routeGuide(lang, plan, detail, route) + info :
+      plan.nodes.length > 1 ? (detail.linkMissing ? notice(lang, 'linkedRouteMissing', 'warning') : '') +
+      '<div class="route-choices"><label><span>' + tx(lang, 'from') + '</span><select data-route-field="from" aria-label="' + tx(lang, 'from') + '">' +
       options(detail.from, detail.to) + '</select></label><label><span>' + tx(lang, 'to') +
-    '</span><select data-route-field="to" aria-label="' + tx(lang, 'to') + '">' + options(detail.to, detail.from) + '</select></label></div>' + prefs + info :
+    '</span><select data-route-field="to" aria-label="' + tx(lang, 'to') + '">' + options(detail.to, detail.from) + '</select></label></div>' +
+      prefs + '<button class="text-button route-requirements" data-action="route-requirements">' + tx(lang, 'routeRequirements') + '</button>' + info +
+      (ready ? '<div class="guide-actions">' +
+      (route ? '<button class="button primary" data-action="guide-start">' + icon('navigation', 18) + tx(lang, 'startGuide') + '</button>' : '') +
+      '<button class="button secondary" data-action="share-route">' + icon('share', 17) + tx(lang, 'shareRoute') + '</button></div>' : '') :
       notice(lang, 'noGraph')) + '</section></div>';
 }
 
@@ -144,18 +180,26 @@ function hours(lang, schedule) {
       schedule[day].map(esc).join(', ') + '</dd>').join('') + '</dl><small>' + tx(lang, 'directory') + '</small></details>';
 }
 
-function visitInfo(lang, place) {
+function visitInfo(lang, place, profile) {
   if (place.demo) return '';
   const local = place.features?.length ? '<div><h3>' + tx(lang, 'organizationInfo') + '</h3><div class="tags">' +
     featureTags(lang, place.features) + '</div></div>' : '';
   const catalog = place.accessFacts?.length ? '<div><h3>' + tx(lang, 'directory') + '</h3><div class="tags">' + featureTags(lang, place.accessFacts) + '</div></div>' : '';
-  return '<section class="surface visit-panel"><h2>' + tx(lang, 'beforeVisit') + '</h2>' +
+  const sources = [ [place.features || [], 'organizationInfo'], [place.accessFacts || [], 'directory'] ];
+  const personal = hasNeeds(profile) ? '<div class="visit-check"><h3>' + tx(lang, 'visitCheck') + '</h3><dl>' +
+    (profile.width ? '<dt>' + tx(lang, 'minWidth') + ' · ' + profile.width + ' ' + tx(lang, 'centimeters') + '</dt><dd>' +
+      tx(lang, place.plan?.edges?.length ? 'visitCheckWidth' : 'visitUnknown') + '</dd>' : '') +
+    needs.filter(key => profile[key]).map(key => '<dt>' + tx(lang, key) + '</dt><dd>' +
+      (sources.filter(([values]) => values.includes(key)).map(([, source]) => tx(lang, source)).join(' · ') || tx(lang, 'visitUnknown')) +
+      '</dd>').join('') + '</dl></div>' : '';
+  return '<section class="surface visit-panel"><div class="panel-heading"><h2>' + tx(lang, 'beforeVisit') + '</h2>' +
+    '<button class="text-button" data-action="route-requirements">' + tx(lang, 'changeRequirements') + '</button></div>' + personal +
     (local || catalog ? '<div class="visit-facts">' + local + catalog + '</div>' : '<p class="muted">' + tx(lang, 'missingVisitInfo') + '</p>') +
     hours(lang, place.schedule) + '</section>';
 }
 
 export function showPlace(state) {
-  const { lang, place, detail, inside, user, bookmarks } = state;
+  const { lang, place, detail, inside, requirements = emptyNeeds, bookmarks } = state;
   const back = place.buildingId && place.buildingId !== place.id
     ? [placeLink(place.buildingId), 'backToBuilding'] : ['#/', 'back'];
   const saved = bookmarks.some(item => item.id === place.id);
@@ -174,7 +218,7 @@ export function showPlace(state) {
     icon('external', 17) + tx(lang, 'open2GIS') + '</a>' : '') + (place.canEdit ? '<a class="button primary" href="' + editLink(place.id) + '">' +
     icon('edit', 18) + tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') + '</div></section>' +
     '<div class="place-jumps">' + (place.plan?.floors?.length ? jump('route-panel', 'route') : '') + jump('obstacles-panel', 'obstacles', count) +
-    (place.type === 'building' ? jump('inside-panel', 'inBuilding') : '') + '</div>' + visitInfo(lang, place) +
+    (place.type === 'building' ? jump('inside-panel', 'inBuilding') : '') + '</div>' + visitInfo(lang, place, requirements) +
     (place.demo ? notice(lang, 'demoPlaceHint') : place.planScope ? notice(lang, 'sharedBuildingPlan') : place.hasOwner ? notice(lang, 'providerOwner') : '') +
-    planSection(lang, place, detail, user?.needs) + reportSection(lang, place) + insideSection(lang, place, inside);
+    planSection(lang, place, detail, requirements) + reportSection(lang, place) + insideSection(lang, place, inside);
 }
