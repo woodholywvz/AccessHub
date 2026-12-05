@@ -3,6 +3,7 @@ import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
 import { catalogId, getPlace, searchPlaces } from '../server/catalog.mjs';
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
+import { authenticate, authInfo, passwordAccount, registerChatGPT, addAccountPassword, linkChatGPT, logOut } from './authentication.mjs';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const assetHeaders = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
@@ -31,20 +32,8 @@ function limitSearch(request) {
   if (++bucket.count > 150) fail('tooMany', 429);
 }
 
-function visitorIdentity(request) {
-  const id = request.headers.get('oai-authenticated-user-id');
-  const email = request.headers.get('oai-authenticated-user-email');
-  if (!id || !email) return null;
-  let name = '';
-  if (request.headers.get('oai-authenticated-user-full-name-encoding') === 'percent-encoded-utf-8') {
-    try { name = decodeURIComponent(request.headers.get('oai-authenticated-user-full-name') || ''); } catch {}
-  }
-  return { id, email, name: name || email.split('@')[0] };
-}
-
-async function readBody(request) {
+async function readBody(request, budget = 15_000_000) {
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') fail('badRequest', 415);
-  const budget = 15_000_000;
   if (Number(request.headers.get('content-length')) > budget) fail('tooLarge', 413);
   const decoder = new TextDecoder();
   const reader = request.body?.getReader();
@@ -73,15 +62,6 @@ function availableOrigin(request, env) {
   return (env.APP_ORIGINS || '').split(' ').includes(origin);
 }
 
-function publicUser(row, identity) {
-  return row && { id: row.id, name: row.name, email: identity.email, role: row.role, needs: JSON.parse(row.needs) };
-}
-
-async function getUser(env, identity) {
-  if (!identity) return null;
-  return publicUser(await first(env, 'SELECT id, name, role, needs FROM users WHERE id = ?', identity.id), identity);
-}
-
 function requireUser(user) {
   if (!user) fail('loginRequired', 401);
 }
@@ -90,20 +70,13 @@ function isOwner(record, user) {
   return !!user && record?.owner_id === user.id;
 }
 
-async function writeProfile(request, env, identity, user, register) {
-  if (!identity) fail('loginRequired', 401);
-  const data = await readBody(request);
+async function writeProfile(request, env, user) {
+  requireUser(user);
+  const data = await readBody(request, 8_192);
   const name = plain(data.name, 90);
   if (!name) fail('badAccount');
-  if (register) {
-    if (!['visitor', 'organization'].includes(data.role)) fail('badAccount');
-    await run(env, 'INSERT INTO users (id, email, name, role) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
-      identity.id, identity.email, name, data.role);
-    return json({ user: await getUser(env, identity) }, 201);
-  }
-  requireUser(user);
   const prefs = preferences(data.needs);
-  await run(env, 'UPDATE users SET name = ?, needs = ?, email = ? WHERE id = ?', name, JSON.stringify(prefs), identity.email, user.id);
+  await run(env, 'UPDATE users SET name = ?, needs = ? WHERE id = ?', name, JSON.stringify(prefs), user.id);
   return json({ user: { ...user, name, needs: prefs } });
 }
 
@@ -301,14 +274,22 @@ async function api(request, env, context, url) {
   const { pathname: path, searchParams: query } = url;
   const method = request.method;
   if (method !== 'GET' && !availableOrigin(request, env)) fail('forbidden', 403);
-  const identity = visitorIdentity(request);
-  const user = await getUser(env, identity);
+  const auth = await authenticate(request, env);
+  const { user } = auth;
   if (method === 'GET' && path === '/api/bootstrap') return json({
-    user, hosted: true, identity: identity ? { email: identity.email, name: identity.name } : null,
+    ...await authInfo(env, auth), hosted: true,
     mapKey: env.DGIS_MAP_KEY || '', catalog: !!env.DGIS_PLACES_KEY
   });
-  if (method === 'POST' && path === '/api/register') return writeProfile(request, env, identity, user, true);
-  if (method === 'PUT' && path === '/api/profile') return writeProfile(request, env, identity, user, false);
+  if (method === 'POST') {
+    if (path === '/api/login' || path === '/api/register') {
+      return passwordAccount(request, env, context, await readBody(request, 8_192), auth, path === '/api/register');
+    }
+    if (path === '/api/profile/chatgpt') return json(await registerChatGPT(env, auth, await readBody(request, 8_192)), 201);
+    if (path === '/api/profile/password') return json(await addAccountPassword(request, env, context, auth, await readBody(request, 8_192)));
+    if (path === '/api/profile/link-chatgpt') return json(await linkChatGPT(env, auth));
+    if (path === '/api/logout') return logOut(env, auth);
+  }
+  if (method === 'PUT' && path === '/api/profile') return writeProfile(request, env, user);
 
   const lang = query.get('lang');
   if (method === 'GET' && path === '/api/search') {

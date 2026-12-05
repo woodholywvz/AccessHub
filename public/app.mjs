@@ -27,7 +27,7 @@ const state = {
   theme: stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
   city: Object.hasOwn(cities, savedCity) ? savedCity : 'almaty',
   view: 'home', id: '', query: '', filter: 'all', search: emptyList(), inside: emptyList(),
-  user: null, identity: null, hosted: !!document.querySelector('meta[name="accesshub-identity"]'),
+  user: null, identity: null, methods: null, hosted: !!document.querySelector('meta[name="accesshub-identity"]'),
   mapKey: '', place: null, detail: {}, draft: null, modal: null, error: ''
 };
 let toastTimer;
@@ -118,15 +118,6 @@ function render({ refocus = true } = {}) {
 }
 
 function openModal(type, options = {}) {
-  if (state.hosted && ['login', 'register'].includes(type)) {
-    if (!state.identity) {
-      remember('onboarding-role', options.role || 'visitor');
-      window.top.location.href = '/signin-with-chatgpt?return_to=' + encodeURIComponent('/#/profile');
-      return;
-    }
-    type = 'register';
-    options.role ||= stored('onboarding-role', 'visitor');
-  }
   if (!dialog.open) modalOpener = document.activeElement;
   state.modal = { type, ...options };
   dialog.innerHTML = modalBody(state);
@@ -139,6 +130,12 @@ function closeModal() {
   if (dialog.open) dialog.close();
   state.modal = null;
   if (modalOpener?.isConnected) modalOpener.focus();
+}
+
+function applyAuth(result) {
+  state.user = result.user;
+  state.identity = result.identity || null;
+  state.methods = result.methods || null;
 }
 
 function syncDetail(place, previous = {}) {
@@ -256,6 +253,24 @@ async function action(name, button) {
     case 'register':
       openModal(name);
       break;
+    case 'chatgpt-register':
+      openModal(name, { role: data.value || stored('onboarding-role', 'visitor') });
+      break;
+    case 'account-password':
+      if (state.user) openModal(name);
+      break;
+    case 'toggle-password': {
+      const input = button.closest('.password-field').querySelector('input');
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.textContent = t(state.lang, show ? 'hidePassword' : 'showPassword');
+      break;
+    }
+    case 'link-chatgpt':
+      applyAuth(await api('profile/link-chatgpt', 'POST'));
+      render();
+      alertUser('chatGPTLinked');
+      break;
     case 'about': openModal('about'); break;
     case 'modal-close':
       afterLogin = '';
@@ -265,15 +280,17 @@ async function action(name, button) {
       if (state.user) location.hash = state.user.role === 'organization' ? '#/map' : '#/profile';
       else openModal('register', { role: 'organization' });
       break;
-    case 'logout':
-      if (state.hosted) {
+    case 'logout': {
+      const result = await api('logout', 'POST');
+      applyAuth(result);
+      if (state.hosted && result.chatgptSignOut) {
         window.top.location.href = '/signout-with-chatgpt?return_to=%2F';
         break;
       }
-      state.user = (await api('logout', 'POST')).user;
       state.filter = 'all';
       render();
       break;
+    }
     case 'zoom-in':
     case 'zoom-out':
     case 'recenter': cityMap.control(name); break;
@@ -327,6 +344,8 @@ async function action(name, button) {
 }
 
 document.addEventListener('click', event => {
+  const onboarding = event.target.closest('[data-onboarding-role]');
+  if (onboarding) remember('onboarding-role', onboarding.dataset.onboardingRole);
   const button = event.target.closest('[data-action]');
   if (button) {
     event.preventDefault();
@@ -418,8 +437,15 @@ async function submit(form) {
     app.querySelector('[data-form="passage"] select').focus();
     return;
   }
-  if (kind === 'login' || kind === 'register') {
-    state.user = (await api(kind, 'POST', values)).user;
+  if (kind === 'account-password') {
+    applyAuth(await api('profile/password', 'POST', values));
+    closeModal();
+    render();
+    alertUser('passwordAdded');
+    return;
+  }
+  if (['login', 'register', 'chatgpt-register'].includes(kind)) {
+    applyAuth(await api(kind === 'chatgpt-register' ? 'profile/chatgpt' : kind, 'POST', values));
     const continuation = afterLogin;
     afterLogin = '';
     closeModal();
@@ -490,8 +516,7 @@ window.addEventListener('hashchange', readRoute);
 setInterval(refreshReports, 25_000);
 readRoute();
 api('bootstrap').then(async result => {
-  state.user = result.user;
-  state.identity = result.identity || null;
+  applyAuth(result);
   state.mapKey = result.mapKey;
   render();
   if (['place', 'edit'].includes(state.view)) await loadPlace();

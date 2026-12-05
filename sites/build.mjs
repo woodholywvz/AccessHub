@@ -40,6 +40,7 @@ await build({
   platform: 'browser',
   format: 'esm',
   target: 'es2022',
+  external: ['node:crypto'],
   legalComments: 'none',
   plugins: [{
     name: 'accesshub-frontend',

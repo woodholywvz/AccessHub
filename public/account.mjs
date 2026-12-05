@@ -7,14 +7,33 @@ export function checks(lang, values, keys, prefix = '') {
     '"' + checked(Array.isArray(values) ? values.includes(key) : values?.[key]) + '><span>' + tx(lang, key) + '</span></label>').join('') + '</div>';
 }
 
-export function profilePage({ lang, user, hosted, identity }) {
+const chatGPTSignIn = '/signin-with-chatgpt?return_to=%2F%23%2Fprofile';
+
+function chatGPTOption(lang, identity, role = '') {
+  return identity
+    ? '<button type="button" class="button secondary" data-action="chatgpt-register" data-value="' + esc(role) + '">' + tx(lang, 'continueChatGPT') + '</button>'
+    : '<a class="button secondary" href="' + chatGPTSignIn + '" target="_top"' +
+      (role ? ' data-onboarding-role="' + esc(role) + '"' : '') + '>' + tx(lang, 'chatgptSignIn') + '</a>';
+}
+
+function accountMethods({ lang, hosted, methods, identity, user }) {
+  if (!hosted || !methods || methods.chatgpt && methods.password) return '';
+  const sameEmail = identity?.email.toLowerCase() === user.email.toLowerCase();
+  const control = !methods.password
+    ? '<button class="button secondary" data-action="account-password">' + tx(lang, 'addPassword') + '</button>'
+    : sameEmail ? '<button class="button secondary" data-action="link-chatgpt">' + tx(lang, 'linkChatGPT') + '</button>'
+      : '<a class="button secondary" href="' + chatGPTSignIn + '" target="_top">' + tx(lang, 'linkChatGPT') + '</a>';
+  return '<section class="surface profile-org"><h2>' + tx(lang, 'signInMethods') + '</h2><p>' +
+    tx(lang, methods.password ? 'linkChatGPTHint' : 'addPasswordHint') + '</p>' + control + '</section>';
+}
+
+export function profilePage(state) {
+  const { lang, user, hosted, identity } = state;
   if (!user) return '<div class="surface auth-intro"><span class="place-icon mint">' + icon('user', 27) + '</span><h1>' +
-    tx(lang, 'accountTitle') + '</h1><p>' + tx(lang, hosted && identity ? 'createProfileHint' : 'signInIntro') +
-    '</p><div class="inline-actions">' + (hosted ? (identity
-      ? '<button class="button primary" data-action="register">' + tx(lang, 'createProfile') + '</button>'
-      : '<a class="button primary" href="/signin-with-chatgpt?return_to=%2F%23%2Fprofile" target="_top">' + tx(lang, 'chatgptSignIn') + '</a>')
-      : '<button class="button primary" data-action="login">' + tx(lang, 'signIn') +
-      '</button><button class="button secondary" data-action="register">' + tx(lang, 'register') + '</button>') + '</div></div>';
+    tx(lang, 'accountTitle') + '</h1><p>' + tx(lang, 'signInIntro') + '</p><div class="inline-actions">' +
+    '<button class="button primary" data-action="login">' + tx(lang, hosted ? 'emailSignIn' : 'signIn') +
+    '</button><button class="button secondary" data-action="register">' + tx(lang, 'register') + '</button></div>' +
+    (hosted ? '<div class="auth-other">' + chatGPTOption(lang, identity) + '</div>' : '') + '</div>';
   const organization = user.role === 'organization';
   return '<div class="profile-layout"><section class="surface account-summary"><span class="avatar big">' + esc(user.name[0]?.toUpperCase()) +
     '</span><h1>' + tx(lang, 'account') + '</h1><strong>' + esc(user.name) + '</strong><p>' + esc(user.email) +
@@ -24,25 +43,42 @@ export function profilePage({ lang, user, hosted, identity }) {
     '" maxlength="90" required autocomplete="name"></label><label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
     esc(user.needs.width || '') + '" aria-label="' + tx(lang, 'minWidth') + '" aria-describedby="width-hint"><small id="width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
     checks(lang, user.needs, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button></form>' +
-    (organization ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
+    accountMethods(state) + (organization ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
       '</p><a class="button secondary" href="#/map">' + icon('map', 18) + tx(lang, 'explore') + '</a></section>' : '') + '</div></div>';
 }
 
-function auth({ lang, modal, hosted, identity }) {
-  const register = modal.type === 'register';
+function passwordField(lang, fresh, minimum) {
+  const label = tx(lang, fresh ? 'newPassword' : 'password');
+  return '<div class="password-field"><label for="account-password">' + label + '</label>' +
+    (fresh ? '<small id="account-password-hint">' + tx(lang, minimum === 12 ? 'passwordLength' : 'localPasswordLength') + '</small>' : '') +
+    '<div><input id="account-password" name="password" type="password" required maxlength="128" ' +
+    (fresh ? 'minlength="' + minimum + '" aria-describedby="account-password-hint" ' : '') +
+    'autocomplete="' + (fresh ? 'new-password' : 'current-password') + '"><button type="button" class="text-button" data-action="toggle-password">' +
+    tx(lang, 'showPassword') + '</button></div></div>';
+}
+
+function auth({ lang, modal, hosted, identity, user }) {
+  const registration = modal.type === 'register';
+  const providerProfile = modal.type === 'chatgpt-register';
+  const addPassword = modal.type === 'account-password';
+  const collectProfile = registration || providerProfile;
   const role = modal.role || 'visitor';
-  return '<h2 id="modal-title">' + tx(lang, hosted ? 'createProfile' : register ? 'register' : 'signIn') + '</h2>' +
-    (!register ? '<p>' + tx(lang, 'signInIntro') + '</p>' : '') + '<form data-form="' + modal.type + '">' +
-    (register ? '<fieldset class="role-options"><legend>' + tx(lang, 'role') + '</legend>' + ['visitor', 'organization'].map(value =>
+  const title = providerProfile ? 'createProfile' : addPassword ? 'addPassword' : registration ? 'register' : hosted ? 'emailSignIn' : 'signIn';
+  return '<h2 id="modal-title">' + tx(lang, title) + '</h2>' +
+    (addPassword ? '<p>' + esc(user.email) + '</p>' : providerProfile ? '<p>' + tx(lang, 'createProfileHint') + '</p>' : '') +
+    '<form class="auth-form" data-form="' + modal.type + '">' +
+    (collectProfile ? '<fieldset class="role-options"><legend>' + tx(lang, 'role') + '</legend>' + ['visitor', 'organization'].map(value =>
       '<label><input type="radio" name="role" value="' + value + '"' + checked(role === value) + '><span><strong>' + tx(lang, value) +
       '</strong><small>' + tx(lang, value === 'visitor' ? 'visitorIntro' : 'orgIntro') + '</small></span></label>').join('') +
-      '</fieldset><label><span>' + tx(lang, 'orgName') + '</span><input name="name" value="' + esc(identity?.name) +
+      '</fieldset><label><span>' + tx(lang, 'orgName') + '</span><input name="name" value="' + esc(providerProfile ? identity?.name : '') +
       '" required maxlength="90" autocomplete="name"></label>' : '') +
-    (hosted ? '' : '<label><span>' + tx(lang, 'email') + '</span><input name="email" type="email" required maxlength="250" autocomplete="email"></label>' +
-    '<label><span>' + tx(lang, 'password') + '</span><input name="password" type="password" required minlength="8" maxlength="128" autocomplete="' +
-    (register ? 'new-password' : 'current-password') + '"></label>') + errorSlot() + '<button class="button primary">' +
-    tx(lang, hosted ? 'createProfile' : register ? 'register' : 'signIn') + '</button></form>' + (hosted ? '' :
-    '<button class="text-button" data-action="' + (register ? 'login' : 'register') + '">' + tx(lang, register ? 'signIn' : 'register') + '</button>');
+    (providerProfile || addPassword ? '' : '<label><span>' + tx(lang, 'email') +
+      '</span><input name="email" type="email" required maxlength="250" autocomplete="username" autocapitalize="none" spellcheck="false"></label>') +
+    (providerProfile ? '' : passwordField(lang, registration || addPassword, hosted ? 12 : 8)) + errorSlot() +
+    '<button class="button primary">' + tx(lang, addPassword ? 'save' : title) + '</button></form>' +
+    (providerProfile || addPassword ? '' : '<button class="text-button auth-switch" data-action="' + (registration ? 'login' : 'register') +
+      '">' + tx(lang, registration ? 'signIn' : 'register') + '</button>' +
+      (hosted ? '<div class="auth-other"><span>' + tx(lang, 'authOr') + '</span>' + chatGPTOption(lang, identity, modal.role) + '</div>' : ''));
 }
 
 function report({ lang, place }) {

@@ -293,6 +293,19 @@ main.shell { padding-top: 28px; min-height: calc(100svh - 196px); }
 .dialog form { margin-top: 15px; }
 .modal-close { position: absolute; top: 12px; right: 12px; }
 .dialog > .text-button { margin-top: 8px; }
+.auth-form > .button { width: 100%; }
+.auth-switch { display: block; margin-inline: auto; }
+.auth-other { display: grid; gap: 10px; margin-top: 12px; }
+.auth-other > .button { width: 100%; }
+.auth-intro .auth-other { display: flex; }
+.auth-intro .auth-other > .button { width: auto; }
+.auth-other > span { display: flex; align-items: center; gap: 10px; color: var(--sub); font-size: .8rem; }
+.auth-other > span::before, .auth-other > span::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+.password-field { width: 100%; display: grid; gap: 4px; min-width: 0; }
+.password-field > label { font-size: .86rem; font-weight: 800; }
+.password-field > small { color: var(--sub); font-size: .76rem; }
+.password-field > div { display: flex; gap: 9px; align-items: center; }
+.password-field .text-button { font-size: .8rem; flex: 0 0 auto; min-height: 44px; }
 form:not(.search-form) { display: grid; gap: 10px; justify-items: start; }
 form:not(.search-form) > :is(label,fieldset,.field-grid,.feature-checks) { width: 100%; }
 label:has(> :is(input:not([type=checkbox],[type=radio]),textarea,select)):not(.city-select,.language-control) { display: grid; gap: 4px; min-width: 0; }
