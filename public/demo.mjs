@@ -7,7 +7,9 @@ const edge = (id, from, to, width, length, options = {}) => ({
 export const demoPlan = {
   floors: [{ id: 'f1', label: names('1 этаж', '1-қабат', 'Floor 1') }],
   rooms: [
-    { id: 'reading-room', floor: 'f1', x: 8, y: 12, width: 25, height: 26,
+    { id: 'reading-room', floor: 'f1', contour: [
+      { x: 8, y: 12 }, { x: 33, y: 12 }, { x: 33, y: 28 }, { x: 28, y: 28 }, { x: 28, y: 38 }, { x: 8, y: 38 }
+    ],
       name: names('Читальный зал', 'Оқу залы', 'Reading room') },
     { id: 'book-collection', floor: 'f1', x: 36, y: 12, width: 27, height: 26,
       name: names('Книжный фонд', 'Кітап қоры', 'Book collection') },
@@ -27,7 +29,7 @@ export const demoPlan = {
   edges: [
     edge('entrance-ramp', 'entry', 'hall', 130, 12, { kind: 'ramp' }),
     edge('main-hall', 'hall', 'main', 120, 10),
-    edge('main-turn', 'main', 'turn', 115, 12),
+    edge('main-turn', 'main', 'turn', 115, 12, { waypoints: [{ x: 52, y: 44 }, { x: 69, y: 44 }] }),
     edge('side-hall', 'hall', 'side', 140, 19),
     edge('side-turn', 'side', 'turn', 130, 14),
     edge('turn-desk', 'turn', 'desk', 120, 8),

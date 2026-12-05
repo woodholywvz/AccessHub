@@ -13,7 +13,7 @@ export function draftFor(place, lang) {
   return {
     description: place.description || '', features: [...(place.features || [])], plan, floor: plan.floors[0].id,
     revision: place.revision || 0, history: [], pendingImages: new Map(), editor: {
-      mode: 'points', focusId: '', from: '', to: '', corner: null, testFrom: '', testTo: '', testNeeds: false
+      mode: 'points', focusId: '', from: '', to: '', geometry: null, testFrom: '', testTo: '', testNeeds: false
     }
   };
 }
@@ -30,7 +30,7 @@ export function undoPlan(draft) {
   if (!previous) return;
   Object.assign(draft, previous);
   draft.pendingImages.clear();
-  Object.assign(draft.editor, { focusId: '', from: '', to: '', corner: null });
+  Object.assign(draft.editor, { focusId: '', from: '', to: '', geometry: null });
 }
 
 export function editorPhotoField(lang, group, item) {
@@ -56,16 +56,20 @@ export function selectedPointPhoto(lang, point) {
       id + '">' + tx(lang, 'openPlanPhoto') + '</button>' : '') + '</div></div>';
 }
 
-export function roomFromCorners(first, second) {
-  const x = Math.min(first.x, second.x), y = Math.min(first.y, second.y);
-  const width = Math.abs(first.x - second.x), height = Math.abs(first.y - second.y);
-  return width >= 2 && height >= 2 ? { x, y, width, height } : null;
-}
-
 function editorButton(lang, action, label, value = '', options = {}) {
   return '<button type="button" class="button secondary ' + (options.className || '') + '" data-action="' + action + '" data-value="' + esc(value) + '"' +
     (options.disabled ? ' disabled' : '') + (options.pressed === undefined ? '' : ' aria-pressed="' + options.pressed + '"') + '>' +
     tx(lang, label) + '</button>';
+}
+
+function geometryToolbar(lang, geometry) {
+  if (!geometry) return '';
+  const room = geometry.kind === 'room';
+  return '<div class="geometry-toolbar"><p role="status">' + tx(lang, room ? 'traceRoomHint' : 'tracePassageHint') + '</p><div class="guide-actions">' +
+    editorButton(lang, 'editor-geometry-finish', room ? 'closeRoomContour' : 'savePassageLine', '', { disabled: room && geometry.points.length < 3 }) +
+    editorButton(lang, 'editor-geometry-pop', 'undoGeometryPoint', '', { disabled: !geometry.points.length }) +
+    (!room ? editorButton(lang, 'editor-geometry-clear', 'clearPassageBends', '', { disabled: !geometry.points.length }) : '') +
+    editorButton(lang, 'editor-geometry-cancel', 'cancel') + '</div></div>';
 }
 
 function itemList(items, label, action, current, lang) {
@@ -91,17 +95,17 @@ function shapeEditor(lang, draft, room) {
   const items = (room ? plan.rooms : plan.nodes).filter(item => item.floor === floor);
   const item = items.find(candidate => candidate.id === editor.focusId);
   const type = room ? 'room' : 'point';
-  const hint = room ? (editor.corner ? 'editorRoomSecond' : 'editorRoomsHint') : 'editorPointsHint';
+  const hint = room ? 'editorRoomsHint' : 'editorPointsHint';
   const caption = room ? 'roomName' : 'pointName';
   return '<h2>' + tx(lang, room ? 'editorRooms' : 'points') + '</h2><p>' + tx(lang, hint) + '</p>' +
-    editorButton(lang, 'editor-add-' + type, room ? 'addRoom' : 'addPoint', '', { disabled: (room ? plan.rooms : plan.nodes).length >= 150 }) +
+    editorButton(lang, room ? 'editor-trace-room' : 'editor-add-point', room ? 'traceRoom' : 'addPoint', '',
+      { disabled: !!editor.geometry || (room ? plan.rooms : plan.nodes).length >= 150 }) +
+    (room && item ? editorButton(lang, 'editor-trace-room', 'redrawRoom', item.id, { disabled: !!editor.geometry }) : '') +
     (item ? '<form class="editor-properties" data-form="editor-' + type + '"><label><span>' + tx(lang, caption) +
       '</span><input id="editor-object-name" name="name" value="' + esc(nodeName(item, lang)) + '" maxlength="' + (room ? 70 : 100) +
-      '" required></label><details><summary>' + tx(lang, 'editorPosition') + '</summary><div class="field-grid">' +
-      numberField(lang, 'x', 'coordinateX', item.x, 0, 100, room ? '1' : 'any') +
-      numberField(lang, 'y', 'coordinateY', item.y, 0, 100, room ? '1' : 'any') +
-      (room ? numberField(lang, 'width', 'roomWidth', item.width, 2, 100) + numberField(lang, 'height', 'roomHeight', item.height, 2, 100) : '') +
-      '</div></details>' + (room ? '' : editorPhotoField(lang, 'nodes', item)) + errorSlot() +
+      '" required></label>' + (room ? '' : '<details><summary>' + tx(lang, 'editorPosition') + '</summary><div class="field-grid">' +
+        numberField(lang, 'x', 'coordinateX', item.x, 0, 100, 'any') + numberField(lang, 'y', 'coordinateY', item.y, 0, 100, 'any') +
+        '</div></details>' + editorPhotoField(lang, 'nodes', item)) + errorSlot() +
       '<div class="guide-actions"><button class="button primary">' + tx(lang, 'applyEditorEdit') + '</button>' +
       editorButton(lang, 'editor-remove-' + type, 'delete', item.id) + '</div></form>' : '') +
     itemList(items, (entry, language) => esc(nodeName(entry, language)), 'editor-' + type, editor.focusId, lang);
@@ -112,6 +116,7 @@ function passageEditor(lang, draft) {
   const ids = new Set(plan.nodes.filter(node => node.floor === floor).map(node => node.id));
   const edges = plan.edges.filter(edge => ids.has(edge.from) || ids.has(edge.to));
   const current = edges.find(edge => edge.id === editor.focusId);
+  const canTrace = current && ids.has(current.from) && ids.has(current.to);
   const typeOptions = kinds.map(kind => '<option value="' + kind + '"' + selected(current?.kind === kind) + '>' + tx(lang, kind) + '</option>').join('');
   const form = '<form class="editor-properties" data-form="editor-passage">' + (current ?
     '<p><strong>' + esc(edgeName({ plan }, current, lang)) + '</strong></p>' :
@@ -126,6 +131,7 @@ function passageEditor(lang, draft) {
     (current ? editorButton(lang, 'editor-remove-passage', 'delete', current.id) : '') + '</div></form>';
   return '<h2>' + tx(lang, 'passages') + '</h2><p>' + tx(lang, plan.nodes.length > 1 ? 'editorPassagesHint' : 'editorNeedPoints') + '</p>' +
     (current ? editorButton(lang, 'editor-new-passage', 'editorNewPassage') : '') +
+    (canTrace ? editorButton(lang, 'editor-trace-passage', 'tracePassage', current.id, { disabled: !!editor.geometry }) : '') +
     (plan.nodes.length > 1 ? form : '') + itemList(edges, edge => esc(edgeName({ plan }, edge, lang)), 'editor-passage', editor.focusId, lang);
 }
 
@@ -150,8 +156,9 @@ export function showEditor({ lang, place, draft, user }) {
   const { plan, editor } = draft;
   const floor = plan.floors.find(item => item.id === draft.floor);
   const checking = editor.mode === 'check';
-  const from = checking ? editor.testFrom : editor.mode === 'passages' ? editor.from : '';
-  const to = checking ? editor.testTo : editor.mode === 'passages' ? editor.to : '';
+  const traced = editor.geometry?.kind === 'passage' && plan.edges.find(edge => edge.id === editor.geometry.id);
+  const from = checking ? editor.testFrom : editor.mode === 'passages' ? traced?.from || editor.from : '';
+  const to = checking ? editor.testTo : editor.mode === 'passages' ? traced?.to || editor.to : '';
   const outcome = checking ? routeFor({ ...place, plan }, { from, to }, editor.testNeeds ? user?.needs || emptyNeeds : emptyNeeds) : {};
   const inspector = checking ? checkEditor(lang, draft, outcome, from, to, user?.needs) :
     editor.mode === 'passages' ? passageEditor(lang, draft) : shapeEditor(lang, draft, editor.mode === 'rooms');
@@ -167,6 +174,7 @@ export function showEditor({ lang, place, draft, user }) {
     '</select></label>' + editorButton(lang, 'editor-floor-add', 'addFloor', '', { disabled: plan.floors.length >= 5 }) +
     editorButton(lang, 'editor-undo', 'editorUndo', '', { disabled: !draft.history.length }) + '</div>' +
     planDiagram(lang, plan, floor, { editor, from, to, ...outcome }) +
+    geometryToolbar(lang, editor.geometry) +
     selectedPointPhoto(lang, selectedPoint) +
     '<details class="editor-settings">' + '<summary>' + tx(lang, 'editorFloorSettings') + '</summary>' +
     '<label><span>' + tx(lang, 'floorName') + '</span><input id="editor-floor-label" value="' + lx(lang, floor.label) + '" maxlength="70"></label>' +

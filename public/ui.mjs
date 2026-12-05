@@ -91,13 +91,19 @@ export async function planPhotoData(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+let demoView = 'admin';
+export function setDemoRequestView(value) {
+  demoView = ['visitor', 'organization'].includes(value) ? value : 'admin';
+}
+
 export async function api(path, method = 'GET', data) {
   let response;
+  const headers = {};
+  if (demoView !== 'admin') headers['X-AccessHub-View'] = demoView;
+  if (data !== undefined) headers['Content-Type'] = 'application/json';
   try {
     response = await fetch('/api/' + path, {
-      method, ...(data === undefined ? {} : {
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
-      })
+      method, headers, ...(data === undefined ? {} : { body: JSON.stringify(data) })
     });
   } catch {
     throw new Error('offline');

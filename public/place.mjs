@@ -2,6 +2,7 @@ import { emptyNeeds, explainNoRoute, findRoute, hasNeeds, needs, nodeName } from
 import { t } from './i18n.mjs';
 import { esc, tx, lx, icon, iconButton, selected, placeLink, editLink, featureTags, notice } from './ui.mjs';
 import { placeCard } from './discover.mjs';
+import { contourBounds, pathMidpoint, roomContour, svgPlanPoints } from './plan-geometry.mjs';
 
 export function routeFor(place, detail, profile = emptyNeeds) {
   const blocked = new Set(place.reports?.filter(report => report.status === 'active' && report.edgeId).map(report => report.edgeId));
@@ -30,42 +31,59 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
   const points = plan.nodes.filter(node => node.floor === floor.id);
   const nodes = new Map(points.map(point => [point.id, point]));
   const visible = plan.edges.filter(edge => nodes.has(edge.from) && nodes.has(edge.to));
+  const geometry = editor?.geometry;
+  const trace = edge => [nodes.get(edge.from), ...(geometry?.kind === 'passage' && geometry.id === edge.id ? geometry.points : edge.waypoints || []),
+    nodes.get(edge.to)];
   const line = (edge, className) => {
-    const a = nodes.get(edge.from), b = nodes.get(edge.to);
-    return '<line x1="' + a.x * 10 + '" x2="' + b.x * 10 + '" y1="' + a.y * 6 + '" y2="' + b.y * 6 + '" class="' + className + '"' +
+    return '<polyline points="' + svgPlanPoints(trace(edge)) + '" class="' + className + '"' +
       (editor ? ' data-line-from="' + esc(edge.from) + '" data-line-to="' + esc(edge.to) + '"' : '') +
-      (editor?.mode === 'passages' ? ' data-action="editor-passage" data-value="' + esc(edge.id) + '"' : '') +
+      (editor?.mode === 'passages' && !geometry ? ' data-action="editor-passage" data-value="' + esc(edge.id) + '"' : '') +
       ' vector-effect="non-scaling-stroke"/>';
   };
   const crosses = visible.filter(edge => blocked.has(edge.id)).map(edge => {
-    const a = nodes.get(edge.from), b = nodes.get(edge.to);
-    const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+    const { x, y } = pathMidpoint(trace(edge), Number(floor.ratio) || 1.667);
     return '<span class="plan-block" style="left:' + x + '%;top:' + y + '%" title="' + tx(lang, 'blockage') + '">' + icon('close', 16) + '</span>';
   }).join('');
   const highlight = new Set(route?.segments.map(edge => edge.id));
-  const rooms = (plan.rooms || []).filter(room => room.floor === floor.id).map(room => {
-    const target = editor?.mode === 'rooms';
+  const floorRooms = (plan.rooms || []).filter(room => room.floor === floor.id);
+  const roomSurfaces = floorRooms.map(room => '<polygon class="plan-room-surface" data-room-outline="' + esc(room.id) +
+    '" points="' + svgPlanPoints(roomContour(room)) + '" vector-effect="non-scaling-stroke"/>').join('');
+  const rooms = floorRooms.map(room => {
+    const contour = roomContour(room);
+    const { x, y, width, height } = contourBounds(contour);
+    const mask = contour.map(point => ((point.x - x) / width * 100) + '% ' + ((point.y - y) / height * 100) + '%').join(',');
+    const target = editor?.mode === 'rooms' && !geometry;
     const tag = target ? 'button' : 'span';
     return '<' + tag + ' class="plan-room' + (target && room.id === editor.focusId ? ' is-selected' : '') + '" style="left:' +
-      Number(room.x) + '%;top:' + Number(room.y) + '%;width:' + Number(room.width) + '%;height:' + Number(room.height) + '%"' +
+      x + '%;top:' + y + '%;width:' + width + '%;height:' + height + '%;clip-path:polygon(' + mask + ')"' +
       (target ? ' type="button" data-action="editor-room" data-value="' + esc(room.id) + '" aria-pressed="' + (room.id === editor.focusId) + '"' : '') +
     '><span>' + lx(lang, room.name) + '</span></' + tag + '>';
   }).join('');
-  const corner = editor?.corner;
+  const contourDraft = geometry?.kind === 'room' && geometry.points.length
+    ? '<polyline class="plan-outline-draft" points="' + svgPlanPoints(geometry.points) + '" vector-effect="non-scaling-stroke"/>' : '';
+  const handles = (geometry?.points || []).map((point, index) => {
+    const close = index === 0 && geometry.kind === 'room' && geometry.points.length >= 3;
+    const tag = close ? 'button' : 'span';
+    return '<' + tag + ' class="plan-corner" style="left:' + point.x + '%;top:' + point.y + '%"' +
+      (close ? ' type="button" data-action="editor-geometry-finish" aria-label="' + tx(lang, 'closeRoomContour') + '"' : ' aria-hidden="true"') +
+      '>' + (index + 1) + '</' + tag + '>';
+  }).join('');
   return '<div class="plan-canvas ' + (demo ? 'demo-canvas' : '') + '" style="--plan-ratio:' + (Number(floor.ratio) || 1.667) +
-    '"' + (editor ? ' data-plan-position="' + esc(editor.mode) + '"' : '') + ' aria-label="' + tx(lang, 'floorPlan') + ' · ' + lx(lang, floor.label) + '">' +
+    '"' + (editor ? ' data-plan-position="' + esc(editor.mode) + '"' : '') + (geometry ? ' data-plan-tracing' : '') +
+    ' aria-label="' + tx(lang, 'floorPlan') + ' · ' + lx(lang, floor.label) + '">' +
     (floor.image ? '<img class="floor-image" alt="' + tx(lang, 'floorPlan') + '" draggable="false" src="' + esc(floor.image) + '">' : '') +
-    (demo ? '<svg class="plan-svg demo-layout" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' + demoLayout() + '</svg>' : '') + rooms +
+    '<svg class="plan-svg demo-layout" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' +
+    (demo ? demoLayout() : '') + roomSurfaces + '</svg>' + rooms +
     '<svg class="plan-svg" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' +
     visible.map(edge => line(edge, blocked.has(edge.id) ? 'plan-line blocked' : 'plan-line')).join('') +
     visible.filter(edge => highlight.has(edge.id) || (editor?.mode === 'passages' && editor.focusId === edge.id))
       .map(edge => line(edge, 'route-line')).join('') +
-    (editor?.mode === 'passages' ? visible.map(edge => line(edge, 'plan-edge-hit')).join('') : '') + '</svg>' + crosses +
-    (corner ? '<span class="plan-corner" style="left:' + corner.x + '%;top:' + corner.y + '%" aria-hidden="true"></span>' : '') +
+    (editor?.mode === 'passages' && !geometry ? visible.map(edge => line(edge, 'plan-edge-hit')).join('') : '') +
+    contourDraft + '</svg>' + crosses + handles +
     points.map(point => {
       const endpoint = point.id === from || point.id === to;
       const labeled = endpoint || point.id === next || editor || (demo && ['restroom', 'exit'].includes(point.id));
-      const action = editor ? (editor.mode !== 'rooms' ? 'editor-point' : '') : pickDestination && point.id !== from ? 'plan-destination' : '';
+      const action = editor ? (editor.mode !== 'rooms' && !geometry ? 'editor-point' : '') : pickDestination && point.id !== from ? 'plan-destination' : '';
       const tag = action ? 'button' : 'span';
       const picked = editor?.mode === 'points' && point.id === editor.focusId;
       return '<' + tag + ' class="plan-node ' + (endpoint ? 'endpoint' : point.id === next ? 'next-point' : '') +

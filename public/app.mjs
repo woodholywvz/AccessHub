@@ -4,9 +4,10 @@ import { emptyNeeds, needs, nodeName } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
 import { edgeName, planPointPhotoMarker, routeFor, showPlace } from './place.mjs';
-import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, roomFromCorners, editorPhotoField, selectedPointPhoto } from './editor.mjs';
+import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, editorPhotoField, selectedPointPhoto } from './editor.mjs';
+import { contourBounds, maxPlanVertices, roomContour, svgPlanPoints, validRoomContour } from './plan-geometry.mjs';
 import { checks, profilePage, modalBody } from './account.mjs';
-import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink } from './ui.mjs';
+import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink, setDemoRequestView } from './ui.mjs';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -45,8 +46,10 @@ const state = {
   bookmarks: storedList('bookmarks').filter(place => place?.id), recent: storedList('recent').filter(item => typeof item === 'string'),
   guestNeeds: readRequirements(),
   user: null, identity: null, methods: null, hosted: !!document.querySelector('meta[name="accesshub-identity"]'),
-  mapKey: '', organizationCodes: false, booted: false, place: null, detail: {}, draft: null, modal: null, error: ''
+  mapKey: '', organizationCodes: false, demoMode: false, demoView: stored('demo-view', 'admin'),
+  booted: false, place: null, detail: {}, draft: null, modal: null, error: ''
 };
+setDemoRequestView(state.demoView);
 let toastTimer;
 let modalOpener;
 let afterLogin = '';
@@ -222,6 +225,7 @@ function applyAuth(result) {
   state.user = result.user;
   state.identity = result.identity || null;
   state.methods = result.methods || null;
+  if (typeof result.demoMode === 'boolean') state.demoMode = result.demoMode;
 }
 
 function syncDetail(place, previous = {}) {
@@ -299,12 +303,39 @@ function readRoute() {
 
 async function refreshAdminRole() {
   const id = state.user.id;
+  const view = state.demoView;
   try {
     const { user } = await api('bootstrap');
-    if (user?.id !== id || state.user?.id !== id || user.isAdmin === state.user.isAdmin) return;
+    if (user?.id !== id || state.user?.id !== id || view !== state.demoView || user.isAdmin === state.user.isAdmin) return;
     state.user.isAdmin = user.isAdmin;
     if (state.view === 'profile') render();
   } catch {}
+}
+
+async function changeDemoView(control) {
+  if (!state.demoMode || !state.user) return;
+  const previous = state.demoView;
+  const actor = state.user.id;
+  const view = control.value;
+  if (!['admin', 'organization', 'visitor'].includes(view) || previous === view) return;
+  control.disabled = true;
+  state.demoView = view;
+  setDemoRequestView(view);
+  try {
+    const result = await api('bootstrap');
+    if (state.user?.id !== actor || state.demoView !== view) return;
+    applyAuth(result);
+    remember('demo-view', view);
+    state.search.reload = true;
+    render();
+  } catch (error) {
+    if (state.user?.id === actor && state.demoView === view) {
+      state.demoView = previous;
+      setDemoRequestView(previous);
+      control.value = previous;
+    }
+    throw error;
+  } finally { control.disabled = false; }
 }
 
 async function runSearch(type, q, append) {
@@ -407,7 +438,7 @@ function addEditorShape(type, geometry) {
   items.push({ id, floor: draft.floor, name: t(state.lang, type === 'room' ? 'editorRoom' : 'editorPoint') + ' ' +
     (items.filter(item => item.floor === draft.floor).length + 1), ...geometry });
   draft.editor.focusId = id;
-  draft.editor.corner = null;
+  draft.editor.geometry = null;
   render();
   editorFocus('editor-object-name');
 }
@@ -432,7 +463,7 @@ function editorAction(name, value) {
   const floor = plan.floors.find(item => item.id === draft.floor);
   switch (name) {
     case 'editor-mode':
-      Object.assign(editor, { mode: value, focusId: '', corner: null });
+      Object.assign(editor, { mode: value, focusId: '', geometry: null });
       break;
     case 'editor-point':
       if (editor.mode === 'passages') {
@@ -444,19 +475,50 @@ function editorAction(name, value) {
     case 'editor-room':
     case 'editor-passage':
       editor.focusId = value;
-      editor.corner = null;
+      editor.geometry = null;
       break;
     case 'editor-new-passage':
-      Object.assign(editor, { focusId: '', from: '', to: '' });
+      Object.assign(editor, { focusId: '', from: '', to: '', geometry: null });
       break;
     case 'editor-add-point': {
       const offset = plan.nodes.filter(node => node.floor === floor.id).length % 5;
       addEditorShape('point', { x: 42 + 4 * offset, y: 50 });
       return;
     }
-    case 'editor-add-room':
-      addEditorShape('room', { x: 32, y: 28, width: 32, height: 24 });
-      return;
+    case 'editor-trace-room':
+      editor.geometry = { kind: 'room', id: value, points: [] };
+      break;
+    case 'editor-trace-passage': {
+      const edge = plan.edges.find(item => item.id === value);
+      if (!edge) return;
+      editor.geometry = { kind: 'passage', id: value, points: [...(edge.waypoints || [])] };
+      break;
+    }
+    case 'editor-geometry-pop':
+      editor.geometry?.points.pop();
+      break;
+    case 'editor-geometry-clear':
+      if (editor.geometry) editor.geometry.points = [];
+      break;
+    case 'editor-geometry-cancel':
+      editor.geometry = null;
+      break;
+    case 'editor-geometry-finish': {
+      const geometry = editor.geometry;
+      if (!geometry) return;
+      const { id, points } = geometry;
+      if (geometry.kind === 'room') {
+        if (!validRoomContour(points)) throw new Error('invalidRoomContour');
+        if (!id) { addEditorShape('room', { contour: points }); return; }
+        const room = plan.rooms.find(item => item.id === id);
+        if (room) editPlanObject(draft, room, { contour: points });
+      } else {
+        const edge = plan.edges.find(item => item.id === id);
+        if (edge) editPlanObject(draft, edge, { waypoints: points });
+      }
+      editor.geometry = null;
+      break;
+    }
     case 'editor-undo':
       undoPlan(draft);
       break;
@@ -467,7 +529,7 @@ function editorAction(name, value) {
       newFloor.label = String(plan.floors.length + 1);
       plan.floors.push(newFloor);
       draft.floor = newFloor.id;
-      Object.assign(editor, { focusId: '', corner: null });
+      Object.assign(editor, { focusId: '', geometry: null });
       render();
       app.querySelector('.editor-settings').open = true;
       editorFocus('editor-floor-label');
@@ -481,7 +543,7 @@ function editorAction(name, value) {
       plan.rooms = plan.rooms.filter(room => room.floor !== value);
       draft.pendingImages.delete(value);
       draft.floor = plan.floors[0].id;
-      Object.assign(editor, { focusId: '', corner: null });
+      Object.assign(editor, { focusId: '', geometry: null });
       break;
     case 'editor-background-remove':
       checkpoint(draft);
@@ -499,6 +561,7 @@ function editorAction(name, value) {
       const field = name === 'editor-remove-room' ? 'rooms' : 'edges';
       plan[field] = plan[field].filter(item => item.id !== value);
       editor.focusId = '';
+      editor.geometry = null;
       break;
     }
   }
@@ -534,13 +597,7 @@ function applyEditorProperties(form) {
   const item = (room ? plan.rooms : plan.nodes).find(shape => shape.id === editor.focusId);
   const name = values.name.trim();
   if (!name || !item) throw new Error('badPlan');
-  const x = Number(values.x), y = Number(values.y);
-  const width = Number(values.width), height = Number(values.height);
-  if (room && (x + width > 100 || y + height > 100)) {
-    form.querySelector('details').open = true;
-    throw new Error('editorRoomBounds');
-  }
-  editPlanObject(draft, item, room ? { name, x, y, width, height } : { name, x, y });
+  editPlanObject(draft, item, room ? { name } : { name, x: Number(values.x), y: Number(values.y) });
 }
 
 function editPlanObject(draft, item, values) {
@@ -691,6 +748,9 @@ async function action(name, button) {
     case 'logout': {
       const result = await api('logout', 'POST');
       applyAuth(result);
+      state.demoView = 'admin';
+      setDemoRequestView('admin');
+      remember('demo-view', 'admin');
       if (state.hosted && result.chatgptSignOut) {
         window.top.location.href = '/signout-with-chatgpt?return_to=%2F';
         break;
@@ -813,18 +873,15 @@ document.addEventListener('click', event => {
   const target = event.target.closest('[data-plan-position]');
   if (!target || !state.draft) return;
   const editor = state.draft.editor;
-  if (editor.mode === 'points') addEditorShape('point', planPosition(event, target, 3));
-  if (editor.mode === 'rooms') {
-    const position = planPosition(event, target);
-    if (!editor.corner) {
-      editor.corner = position;
-      render();
-    } else {
-      const room = roomFromCorners(editor.corner, position);
-      if (room) addEditorShape('room', room);
-      else alertUser('editorRoomSize', true);
-    }
-  }
+  if (editor.geometry) {
+    if (editor.geometry.kind === 'passage' && event.target.closest('.plan-node')) return;
+    const points = editor.geometry.points;
+    if (points.length >= maxPlanVertices) { alertUser('tooManyGeometryPoints', true); return; }
+    const position = planPosition(event, target, 2);
+    if (position.x === points.at(-1)?.x && position.y === points.at(-1)?.y) return;
+    points.push(position);
+    render();
+  } else if (editor.mode === 'points') addEditorShape('point', planPosition(event, target, 3));
 });
 
 let editorDrag;
@@ -838,9 +895,12 @@ app.addEventListener('pointerdown', event => {
   const id = element.dataset.value;
   const escaped = CSS.escape(id);
   const shape = (room ? draft.plan.rooms : draft.plan.nodes).find(item => item.id === id);
+  const contour = room ? roomContour(shape) : null;
   editorDrag = {
     element, canvas, draft, shape, room, pointerId: event.pointerId, origin: planPosition(event, canvas),
     x: event.clientX, y: event.clientY, moved: false,
+    contour, bounds: room ? contourBounds(contour) : null,
+    outline: room ? canvas.querySelector('[data-room-outline="' + escaped + '"]') : null,
     photo: !room ? canvas.querySelector('.plan-node-camera[data-id="' + escaped + '"]') : null,
     outgoing: canvas.querySelectorAll('[data-line-from="' + escaped + '"]'),
     incoming: canvas.querySelectorAll('[data-line-to="' + escaped + '"]')
@@ -851,9 +911,19 @@ function dragPosition(drag, event) {
   if (!drag.room) return planPosition(event, drag.canvas, 3);
   const { x, y } = planPosition(event, drag.canvas);
   return {
-    x: Math.max(0, Math.min(100 - drag.shape.width, drag.shape.x + x - drag.origin.x)),
-    y: Math.max(0, Math.min(100 - drag.shape.height, drag.shape.y + y - drag.origin.y))
+    x: Math.max(0, Math.min(100 - drag.bounds.width, drag.bounds.x + x - drag.origin.x)),
+    y: Math.max(0, Math.min(100 - drag.bounds.height, drag.bounds.y + y - drag.origin.y))
   };
+}
+
+function shiftedContour(drag, { x, y }) {
+  return drag.contour.map(point => ({ x: x + (point.x - drag.bounds.x), y: y + (point.y - drag.bounds.y) }));
+}
+
+function moveLineEnd(line, first, x, y) {
+  const points = line.getAttribute('points').split(' ');
+  points[first ? 0 : points.length - 1] = (x * 10) + ',' + (y * 6);
+  line.setAttribute('points', points.join(' '));
 }
 app.addEventListener('pointermove', event => {
   const drag = editorDrag;
@@ -863,13 +933,14 @@ app.addEventListener('pointermove', event => {
   const { x, y } = dragPosition(drag, event);
   drag.element.style.left = x + '%';
   drag.element.style.top = y + '%';
+  if (drag.outline) drag.outline.setAttribute('points', svgPlanPoints(shiftedContour(drag, { x, y })));
   if (drag.photo) {
     drag.photo.style.left = x + '%';
     drag.photo.style.top = Math.max(7, Math.min(93, y)) + '%';
     drag.photo.classList.toggle('camera-left', x > 82);
   }
-  for (const line of drag.outgoing) { line.setAttribute('x1', x * 10); line.setAttribute('y1', y * 6); }
-  for (const line of drag.incoming) { line.setAttribute('x2', x * 10); line.setAttribute('y2', y * 6); }
+  for (const line of drag.outgoing) moveLineEnd(line, true, x, y);
+  for (const line of drag.incoming) moveLineEnd(line, false, x, y);
 });
 function finishEditorDrag(event) {
   const drag = editorDrag;
@@ -879,7 +950,7 @@ function finishEditorDrag(event) {
   if (event.type === 'pointerup') {
     const position = dragPosition(drag, event);
     checkpoint(drag.draft);
-    Object.assign(drag.shape, position);
+    Object.assign(drag.shape, drag.room ? { contour: shiftedContour(drag, position) } : position);
     drag.draft.editor.focusId = drag.shape.id;
     editorDragClick = true;
     setTimeout(() => { editorDragClick = false; }, 150);
@@ -891,7 +962,9 @@ app.addEventListener('pointercancel', finishEditorDrag);
 
 async function change(event) {
   const target = event.target;
-  if (target.id === 'language') {
+  if (target.id === 'demo-view') {
+    await changeDemoView(target);
+  } else if (target.id === 'language') {
     state.lang = target.value;
     remember('lang', state.lang);
     render();
@@ -914,7 +987,7 @@ async function change(event) {
     label.querySelector('input').required = !target.value;
   } else if (target.id === 'editor-floor') {
     state.draft.floor = target.value;
-    Object.assign(state.draft.editor, { focusId: '', corner: null });
+    Object.assign(state.draft.editor, { focusId: '', geometry: null });
     render();
   } else if (target.id === 'editor-floor-label') {
     target.value = app.querySelector('#editor-floor').selectedOptions[0].textContent;
@@ -1078,6 +1151,7 @@ async function submit(form) {
     const id = state.id;
     const draft = state.draft;
     if (draft.pendingImages.size) throw new Error('editorWaitImage');
+    if (draft.editor.geometry) throw new Error('finishGeometryBeforePublish');
     const layout = app.querySelector('.editor-layout');
     const properties = layout.querySelector('form.editor-properties');
     if (properties && draft.editor.focusId) {

@@ -1,5 +1,5 @@
 import { needs } from './routing.mjs';
-import { tx, esc, lx, icon, checked, errorSlot } from './ui.mjs';
+import { tx, esc, lx, icon, checked, errorSlot, selected } from './ui.mjs';
 import { edgeName } from './place.mjs';
 
 export function checks(lang, values, keys, prefix = '') {
@@ -27,13 +27,19 @@ function accountMethods({ lang, hosted, methods, identity, user }) {
     tx(lang, methods.password ? 'linkChatGPTHint' : 'addPasswordHint') + '</p>' + control + '</section>';
 }
 
-function adminPanel(lang, organizationCodes) {
-  return '<form class="surface profile-form profile-admin" data-form="grant-admin"><h2>' + tx(lang, 'adminAccess') + '</h2><p>' +
+function adminPanel(lang, organizationCodes, demoMode) {
+  return (demoMode ? '' : '<form class="surface profile-form profile-admin" data-form="grant-admin"><h2>' + tx(lang, 'adminAccess') + '</h2><p>' +
     tx(lang, 'adminGrantHint') + '</p><label><span>' + tx(lang, 'adminRecipient') + '</span><input name="email" type="email" required ' +
     'maxlength="250" autocomplete="off" autocapitalize="none" spellcheck="false"></label>' + errorSlot() +
-    '<button class="button primary">' + tx(lang, 'adminGrant') + '</button><p class="admin-result" role="status" hidden></p></form>' +
+    '<button class="button primary">' + tx(lang, 'adminGrant') + '</button><p class="admin-result" role="status" hidden></p></form>') +
     (organizationCodes ? '<section class="surface profile-org"><h2>' + tx(lang, 'claimCodes') + '</h2><p>' +
       tx(lang, 'claimCodesHelp') + '</p><a class="button secondary" href="#/">' + tx(lang, 'chooseClaimPlace') + '</a></section>' : '');
+}
+
+function demoViewPanel(lang, current) {
+  return '<label class="demo-view-control"><span>' + tx(lang, 'demoView') + '</span><select id="demo-view" aria-label="' + tx(lang, 'demoView') + '">' +
+    ['admin', 'organization', 'visitor'].map(role => '<option value="' + role + '"' + selected(role === current) + '>' + tx(lang, role) + '</option>').join('') +
+    '</select><small>' + tx(lang, 'demoViewHint') + '</small></label>';
 }
 
 export function profilePage(state) {
@@ -48,13 +54,14 @@ export function profilePage(state) {
   return '<div class="profile-layout"><section class="surface account-summary"><span class="avatar big">' + esc(user.name[0]?.toUpperCase()) +
     '</span><h1>' + tx(lang, 'account') + '</h1><strong>' + esc(user.name) + '</strong><p>' + esc(user.email) +
     '</p><span class="tag">' + tx(lang, user.role) + '</span>' + (user.isAdmin ? '<span class="tag">' + tx(lang, 'admin') + '</span>' : '') +
+    (state.demoMode ? demoViewPanel(lang, state.demoView) : '') +
     '<button class="button secondary" data-action="logout">' + tx(lang, 'signOut') +
     '</button></section><div><form class="surface profile-form" data-form="profile"><h2>' + tx(lang, 'needs') + '</h2><p>' + tx(lang, 'needsText') +
     '</p><label><span>' + tx(lang, organization ? 'orgName' : 'name') + '</span><input name="name" value="' + esc(user.name) +
     '" maxlength="90" required autocomplete="name"></label><label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
     esc(user.needs.width || '') + '" aria-label="' + tx(lang, 'minWidth') + '" aria-describedby="width-hint"><small id="width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
     checks(lang, user.needs, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button></form>' +
-    (user.isAdmin ? adminPanel(lang, state.organizationCodes) : '') + accountMethods(state) + (canManagePlaces ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
+    (user.isAdmin ? adminPanel(lang, state.organizationCodes, state.demoMode) : '') + accountMethods(state) + (canManagePlaces ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
       '</p><a class="button secondary" href="#/map">' + icon('map', 18) + tx(lang, 'explore') + '</a></section>' : '') + '</div></div>';
 }
 

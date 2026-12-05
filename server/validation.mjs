@@ -1,4 +1,5 @@
 import { features, needs, kinds } from '../public/routing.mjs';
+import { maxPlanVertices, validRoomContour } from '../public/plan-geometry.mjs';
 
 export function fail(code, status = 400) {
   throw Object.assign(new Error(code), { code, status });
@@ -57,6 +58,27 @@ function unique(items) {
   return ids;
 }
 
+function planPositions(value, minimum = 0) {
+  if (!Array.isArray(value) || value.length < minimum || value.length > maxPlanVertices) fail('badPlan');
+  return value.map(point => {
+    const { x, y } = point || {};
+    if (![x, y].every(coordinate => Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 100)) fail('badPlan');
+    return { x, y };
+  });
+}
+
+function roomGeometry(room) {
+  if (room.contour !== undefined) {
+    const contour = planPositions(room.contour, 3);
+    if (!validRoomContour(contour)) fail('badPlan');
+    return { contour };
+  }
+  const x = Number(room.x), y = Number(room.y), width = Number(room.width), height = Number(room.height);
+  if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 || width < 2 || height < 2 ||
+    x + width > 100 || y + height > 100) fail('badPlan');
+  return { x, y, width, height };
+}
+
 export function publication(value) {
   const plan = value?.plan;
   if (!Array.isArray(plan?.floors) || !Array.isArray(plan?.nodes) || !Array.isArray(plan?.edges)
@@ -71,13 +93,10 @@ export function publication(value) {
   if (!Array.isArray(roomData) || roomData.length > 150) fail('badPlan');
   const rooms = roomData.map(room => ({
     id: identifier(room?.id), floor: identifier(room.floor), name: plain(room.name, 70),
-    x: Number(room.x), y: Number(room.y), width: Number(room.width), height: Number(room.height)
+    ...roomGeometry(room)
   }));
   unique(rooms);
-  if (rooms.some(room => !room.name || !floorIds.has(room.floor) ||
-    [room.x, room.y, room.width, room.height].some(value => !Number.isInteger(value)) ||
-    room.x < 0 || room.y < 0 || room.width < 2 || room.height < 2 ||
-    room.x + room.width > 100 || room.y + room.height > 100)) fail('badPlan');
+  if (rooms.some(room => !room.name || !floorIds.has(room.floor))) fail('badPlan');
   const nodes = plan.nodes.map(node => ({
     id: identifier(node?.id), name: plain(node.name, 100), floor: identifier(node.floor), x: Number(node.x), y: Number(node.y),
     photo: image(node.photo)
@@ -85,13 +104,16 @@ export function publication(value) {
   if (nodes.some(node => !node.name || !floorIds.has(node.floor)
     || [node.x, node.y].some(point => !Number.isFinite(point) || point < 0 || point > 100))) fail('badPlan');
   const nodeIds = unique(nodes);
+  const nodeFloors = new Map(nodes.map(node => [node.id, node.floor]));
   const edges = plan.edges.map(edge => ({
     id: identifier(edge?.id), from: identifier(edge.from), to: identifier(edge.to),
     width: Number(edge.width), length: Number(edge.length), kind: edge.kind,
-    handrails: edge.handrails === true, tactile: edge.tactile === true, photo: image(edge.photo)
+    handrails: edge.handrails === true, tactile: edge.tactile === true, photo: image(edge.photo),
+    ...(edge.waypoints === undefined ? {} : { waypoints: planPositions(edge.waypoints) })
   }));
   unique(edges);
   if (edges.some(edge => edge.from === edge.to || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)
+    || edge.waypoints?.length && nodeFloors.get(edge.from) !== nodeFloors.get(edge.to)
     || !Number.isInteger(edge.width) || edge.width < 20 || edge.width > 1000
     || !Number.isFinite(edge.length) || edge.length < 1 || edge.length > 2000 || !kinds.includes(edge.kind))) fail('badPlan');
 
