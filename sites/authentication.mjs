@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { fail, plain, validEmail } from '../server/validation.mjs';
+import { demoAccess, isDemoMode } from '../server/demo-access.mjs';
 
 const cookieName = '__Host-accesshub-session';
 const lifetime = 30 * 24 * 60 * 60;
@@ -50,7 +51,8 @@ export async function authInfo(env, auth) {
            EXISTS(SELECT 1 FROM account_chatgpt_links WHERE user_id = ?) AS linked
   `, user.id, user.id) : null;
   return {
-    user,
+    user: demoAccess(user, isDemoMode(env), auth.demoView),
+    demoMode: isDemoMode(env),
     identity: identity ? { email: identity.email, name: identity.name } : null,
     authMethod: method,
     methods: status ? { password: !!status.password, chatgpt: !!status.linked || !user.id.startsWith(emailUserPrefix) } : null

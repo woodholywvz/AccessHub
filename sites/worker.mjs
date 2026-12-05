@@ -6,6 +6,7 @@ import { fail, plain, preferences, imageBytes, publication } from '../server/val
 import { grantAdmin } from '../server/admin.mjs';
 import { issueOrganizationCode, verifyOrganizationCode } from '../server/organization-claims.mjs';
 import { planImageFields, planImagePath, planImages } from '../server/plan-images.mjs';
+import { demoAccess, isDemoMode } from '../server/demo-access.mjs';
 import { authenticate, authInfo, passwordAccount, registerChatGPT, addAccountPassword, linkChatGPT, logOut } from './authentication.mjs';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -74,7 +75,7 @@ function isAdmin(user) {
 }
 
 function isOwner(record, user) {
-  return !!user && record?.owner_id === user.id;
+  return !!user && user.demoView !== 'visitor' && record?.owner_id === user.id;
 }
 
 function canManage(record, user) {
@@ -273,8 +274,9 @@ async function api(request, env, context, url) {
   const { pathname: path, searchParams: query } = url;
   const method = request.method;
   if (method !== 'GET' && !availableOrigin(request, env)) fail('forbidden', 403);
-  const auth = await authenticate(request, env);
-  const { user } = auth;
+  const auth = { ...await authenticate(request, env), demoView: request.headers.get('x-accesshub-view') };
+  const demoMode = isDemoMode(env);
+  const user = demoAccess(auth.user, demoMode, auth.demoView);
   if (method === 'GET' && path === '/api/bootstrap') return json({
     ...await authInfo(env, auth), hosted: true,
     mapKey: env.DGIS_MAP_KEY || '', catalog: !!env.DGIS_PLACES_KEY, organizationCodes: !!env.ORG_PUBLISH_SECRET
@@ -289,7 +291,7 @@ async function api(request, env, context, url) {
     if (path === '/api/logout') return logOut(env, auth);
     if (path === '/api/admin/grants') {
       requireUser(user);
-      if (!isAdmin(user)) fail('forbidden', 403);
+      if (!isAdmin(user) || demoMode) fail('forbidden', 403);
       const { email } = await readBody(request, 8_192);
       return json(await grantAdmin((query, value) => all(env, query, value), email));
     }

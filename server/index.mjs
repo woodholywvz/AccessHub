@@ -10,6 +10,7 @@ import { findRoute, needs } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces } from './catalog.mjs';
 import { fail, plain, preferences, image, imageBytes, publication } from './validation.mjs';
 import { planImagePath, planImages } from './plan-images.mjs';
+import { demoAccess, isDemoMode } from './demo-access.mjs';
 import { grantAdmin } from './admin.mjs';
 import { validInvite } from './claims.mjs';
 import { issueOrganizationCode } from './organization-claims.mjs';
@@ -140,12 +141,14 @@ async function account(req, res, register) {
     if (!timingSafeEqual(digest, Buffer.from(stored, 'hex')) || !user) fail('wrongCredentials', 401);
   }
   issueSession(req, res, user.id);
-  json(res, { user: visitor(user) }, register ? 201 : 200);
+  const demoMode = isDemoMode(process.env);
+  json(res, { user: visitor(demoAccess(user, demoMode, req.headers['x-accesshub-view'], 'is_admin')), demoMode }, register ? 201 : 200);
 }
 
 const findDemo = id => demos.find(demo => demo.id === id);
 const published = id => db.prepare('SELECT * FROM publications WHERE place_id = ?').get(id);
 const photoGroups = ['nodes', 'edges'];
+const canManagePlace = (record, user) => !!user?.is_admin || !!user && user.demoView !== 'visitor' && record?.owner_id === user.id;
 function reportList(id, user, owner) {
   return db.prepare(`
     SELECT id, edge_id AS edgeId, location, description, status, created, photo <> '' AS hasPhoto
@@ -161,7 +164,7 @@ function localPlace(id, user, includeReports = true) {
     if (item.photo) item.photo = planImagePath(id, group, item.id, record.revision);
   }
   const admin = !!user?.is_admin;
-  const owner = admin || !!record && record.owner_id === user?.id;
+  const owner = canManagePlace(record, user);
   return {
     ...data,
     ...(record ? { revision: record.revision } : {}),
@@ -189,7 +192,7 @@ function placeData(place, user, forEditor = false, includeReports = true) {
 function reportPhoto(res, id, reportId, user) {
   const row = db.prepare(`SELECT photo FROM reports WHERE place_id = ? AND id = ?
     AND (status IN ('active','resolved') OR user_id = ? OR ?)`)
-    .get(id, reportId, user?.id || '', Number(!!user && (!!user.is_admin || published(id)?.owner_id === user.id)));
+    .get(id, reportId, user?.id || '', Number(canManagePlace(published(id), user)));
   const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(row?.photo || '');
   if (!match) fail('missingPlace', 404);
   const bytes = Buffer.from(match[2], 'base64');
@@ -243,7 +246,7 @@ async function updatePlace(req, res, id, user, lang) {
 async function reports(req, res, id, reportId, user, lang) {
   requireUser(user);
   const record = published(id);
-  const canManage = !!user.is_admin || record?.owner_id === user.id;
+  const canManage = canManagePlace(record, user);
   const input = await body(req);
   if (req.method === 'PATCH' && reportId) {
     if (!canManage) fail('forbidden', 403);
@@ -274,10 +277,11 @@ async function api(req, res, url) {
     const expected = process.env.APP_ORIGIN || 'http://' + req.headers.host;
     if ((req.headers.origin && req.headers.origin !== expected) || req.headers['sec-fetch-site'] === 'cross-site') fail('forbidden', 403);
   }
-  const user = session(req);
+  const demoMode = isDemoMode(process.env);
+  const user = demoAccess(session(req), demoMode, req.headers['x-accesshub-view'], 'is_admin');
   if (method === 'GET' && path === '/api/bootstrap') {
     return json(res, { user: visitor(user), mapKey: process.env.DGIS_MAP_KEY || '', catalog: !!process.env.DGIS_PLACES_KEY,
-      organizationCodes: !!process.env.ORG_PUBLISH_SECRET });
+      organizationCodes: !!process.env.ORG_PUBLISH_SECRET, demoMode });
   }
   if (method === 'POST' && ['/api/register', '/api/login'].includes(path)) return account(req, res, path.endsWith('/register'));
   if (method === 'POST' && path === '/api/logout') {
@@ -288,7 +292,7 @@ async function api(req, res, url) {
   }
   if (method === 'POST' && path === '/api/admin/grants') {
     requireUser(user);
-    if (!user.is_admin) fail('forbidden', 403);
+    if (!user.is_admin || demoMode) fail('forbidden', 403);
     const { email } = await body(req);
     return json(res, await grantAdmin((query, value) => db.prepare(query).all(value), email));
   }
@@ -343,7 +347,7 @@ async function api(req, res, url) {
       if (method !== 'GET') fail('badRequest', 405);
       return reportPhoto(res, id, reportId, user);
     }
-    if (method === 'GET' && !reportId) return json(res, { reports: reportList(id, user, !!user && (!!user.is_admin || published(id)?.owner_id === user.id)) });
+    if (method === 'GET' && !reportId) return json(res, { reports: reportList(id, user, canManagePlace(published(id), user)) });
     return reports(req, res, id, reportId, user, lang);
   }
   if (method === 'PUT') return updatePlace(req, res, id, user, lang);
