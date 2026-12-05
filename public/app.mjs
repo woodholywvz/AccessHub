@@ -4,7 +4,7 @@ import { emptyNeeds, needs } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
 import { routeFor, showPlace } from './place.mjs';
-import { showEditor, draftFor, starter, newId } from './editor.mjs';
+import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, roomFromCorners } from './editor.mjs';
 import { checks, profilePage, modalBody } from './account.mjs';
 import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, selected, notice, placeLink } from './ui.mjs';
 
@@ -139,11 +139,14 @@ function render({ refocus = true } = {}) {
   const scroll = app.querySelector('.catalog-results')?.scrollTop || 0;
   const typed = previous?.id === 'catalog-query' && previous.value !== previous.defaultValue ? previous.value : null;
   const lang = state.lang;
+  const floorSettingsOpen = app.querySelector('.editor-settings')?.open;
   document.documentElement.lang = lang;
   document.documentElement.dataset.theme = state.theme;
   document.querySelector('meta[name="theme-color"]').content = state.theme === 'dark' ? '#101a27' : '#f6f8f9';
   app.innerHTML = header(lang) + '<main class="shell page-' + state.view + '" id="main" tabindex="-1">' + page() +
     '</main><div class="shell">' + footer(lang) + '</div>';
+  const settings = app.querySelector('.editor-settings');
+  if (settings && floorSettingsOpen) settings.open = true;
   cityMap.connect({
     city: state.city, lang, key: state.mapKey, checked: state.booted, query: state.query, area: state.area,
     selection: state.mapSelection, places: discoveryPlaces(state), onSelection: selectOnMap
@@ -388,8 +391,166 @@ function removeNodes(ids) {
   plan.edges = plan.edges.filter(edge => !ids.has(edge.from) && !ids.has(edge.to));
 }
 
+function editorFocus(id) {
+  const field = document.getElementById(id);
+  field?.focus();
+  if (field?.type === 'text') field.select();
+}
+
+function addEditorShape(type, geometry) {
+  const draft = state.draft;
+  const items = type === 'room' ? draft.plan.rooms : draft.plan.nodes;
+  if (items.length >= 150) return;
+  checkpoint(draft);
+  const id = newId();
+  items.push({ id, floor: draft.floor, name: t(state.lang, type === 'room' ? 'editorRoom' : 'editorPoint') + ' ' +
+    (items.filter(item => item.floor === draft.floor).length + 1), ...geometry });
+  draft.editor.focusId = id;
+  draft.editor.corner = null;
+  render();
+  editorFocus('editor-object-name');
+}
+
+function planPosition(event, canvas, inset = 0) {
+  const rect = canvas.getBoundingClientRect();
+  const position = percent => Math.max(inset, Math.min(100 - inset, Math.round(percent * 100)));
+  return { x: position((event.clientX - rect.left) / rect.width), y: position((event.clientY - rect.top) / rect.height) };
+}
+
+function choosePlanEndpoint(editor, from, to, id) {
+  if (!editor[from] || editor[to] || editor[from] === id) {
+    editor[from] = id;
+    editor[to] = '';
+  } else editor[to] = id;
+}
+
+function editorAction(name, value) {
+  const draft = state.draft;
+  if (!draft) return;
+  const { editor, plan } = draft;
+  const floor = plan.floors.find(item => item.id === draft.floor);
+  switch (name) {
+    case 'editor-mode':
+      Object.assign(editor, { mode: value, focusId: '', corner: null });
+      break;
+    case 'editor-point':
+      if (editor.mode === 'passages') {
+        editor.focusId = '';
+        choosePlanEndpoint(editor, 'from', 'to', value);
+      } else if (editor.mode === 'check') choosePlanEndpoint(editor, 'testFrom', 'testTo', value);
+      else editor.focusId = value;
+      break;
+    case 'editor-room':
+    case 'editor-passage':
+      editor.focusId = value;
+      editor.corner = null;
+      break;
+    case 'editor-new-passage':
+      Object.assign(editor, { focusId: '', from: '', to: '' });
+      break;
+    case 'editor-add-point': {
+      const offset = plan.nodes.filter(node => node.floor === floor.id).length % 5;
+      addEditorShape('point', { x: 42 + 4 * offset, y: 50 });
+      return;
+    }
+    case 'editor-add-room':
+      addEditorShape('room', { x: 32, y: 28, width: 32, height: 24 });
+      return;
+    case 'editor-undo':
+      undoPlan(draft);
+      break;
+    case 'editor-floor-add': {
+      if (plan.floors.length >= 5) return;
+      checkpoint(draft);
+      const newFloor = starter(state.lang);
+      newFloor.label = String(plan.floors.length + 1);
+      plan.floors.push(newFloor);
+      draft.floor = newFloor.id;
+      Object.assign(editor, { focusId: '', corner: null });
+      render();
+      app.querySelector('.editor-settings').open = true;
+      editorFocus('editor-floor-label');
+      return;
+    }
+    case 'editor-floor-remove':
+      if (plan.floors.length <= 1) return;
+      checkpoint(draft);
+      removeNodes(new Set(plan.nodes.filter(node => node.floor === value).map(node => node.id)));
+      plan.floors = plan.floors.filter(item => item.id !== value);
+      plan.rooms = plan.rooms.filter(room => room.floor !== value);
+      draft.pendingImages.delete(value);
+      draft.floor = plan.floors[0].id;
+      Object.assign(editor, { focusId: '', corner: null });
+      break;
+    case 'editor-background-remove':
+      checkpoint(draft);
+      draft.pendingImages.delete(floor.id);
+      floor.image = '';
+      break;
+    case 'editor-remove-point':
+      checkpoint(draft);
+      removeNodes(new Set([value]));
+      editor.focusId = '';
+      break;
+    case 'editor-remove-room':
+    case 'editor-remove-passage': {
+      checkpoint(draft);
+      const field = name === 'editor-remove-room' ? 'rooms' : 'edges';
+      plan[field] = plan[field].filter(item => item.id !== value);
+      editor.focusId = '';
+      break;
+    }
+  }
+  for (const key of ['from', 'to', 'testFrom', 'testTo']) {
+    if (editor[key] && !plan.nodes.some(node => node.id === editor[key])) editor[key] = '';
+  }
+  render();
+}
+
+function applyEditorProperties(form) {
+  const draft = state.draft;
+  const { editor, plan } = draft;
+  const data = new FormData(form);
+  const values = Object.fromEntries(data);
+  const kind = form.dataset.form;
+  if (kind === 'editor-passage') {
+    const edge = plan.edges.find(item => item.id === editor.focusId);
+    const changes = { kind: values.kind, width: Number(values.width), length: Number(values.length),
+      handrails: data.has('handrails'), tactile: data.has('tactile') };
+    if (edge) {
+      editPlanObject(draft, edge, changes);
+      return;
+    }
+    const { from, to } = values;
+    if (!from || !to || from === to || plan.edges.length >= 300) throw new Error('badPlan');
+    checkpoint(draft);
+    const id = newId();
+    plan.edges.push({ id, from, to, ...changes });
+    Object.assign(editor, { focusId: id, from: '', to: '' });
+    return;
+  }
+  const room = kind === 'editor-room';
+  const item = (room ? plan.rooms : plan.nodes).find(shape => shape.id === editor.focusId);
+  const name = values.name.trim();
+  if (!name || !item) throw new Error('badPlan');
+  const x = Number(values.x), y = Number(values.y);
+  const width = Number(values.width), height = Number(values.height);
+  if (room && (x + width > 100 || y + height > 100)) {
+    form.querySelector('details').open = true;
+    throw new Error('editorRoomBounds');
+  }
+  editPlanObject(draft, item, room ? { name, x, y, width, height } : { name, x, y });
+}
+
+function editPlanObject(draft, item, values) {
+  if (Object.entries(values).every(([key, value]) => item[key] === value)) return;
+  checkpoint(draft);
+  Object.assign(item, values);
+}
+
 async function action(name, button) {
   const data = button.dataset;
+  if (name.startsWith('editor-')) return editorAction(name, data.value);
   switch (name) {
     case 'theme':
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -532,6 +693,14 @@ async function action(name, button) {
     case 'more': await runSearch('search', state.query, true); break;
     case 'inside-more': await runSearch('inside', state.inside.q, true); break;
     case 'floor': state.detail.floor = data.value; render(); break;
+    case 'plan-destination': {
+      if (state.detail.guide) break;
+      state.detail.to = data.value;
+      state.detail.linkMissing = false;
+      render();
+      app.querySelector('[data-route-field="from"]')?.focus();
+      break;
+    }
     case 'toggle-passage':
       updateGuide(() => { state.detail.closed = !state.detail.closed; });
       render();
@@ -550,38 +719,11 @@ async function action(name, button) {
       }
       break;
     }
-    case 'editor-floor-add': {
-      const floor = starter(state.lang);
-      floor.label = String(state.draft.plan.floors.length + 1);
-      state.draft.plan.floors.push(floor);
-      state.draft.floor = floor.id;
-      render();
-      app.querySelector('[data-floor-label]').focus();
-      break;
-    }
-    case 'editor-floor-remove': {
-      const plan = state.draft.plan;
-      removeNodes(new Set(plan.nodes.filter(node => node.floor === data.value).map(node => node.id)));
-      plan.floors = plan.floors.filter(floor => floor.id !== data.value);
-      state.draft.floor = plan.floors[0].id;
-      render();
-      app.querySelector('[data-editor-floor]').focus();
-      break;
-    }
-    case 'editor-point-remove':
-      removeNodes(new Set([data.value]));
-      render();
-      app.querySelector('[data-form="point"] input').focus();
-      break;
-    case 'editor-passage-remove':
-      state.draft.plan.edges = state.draft.plan.edges.filter(edge => edge.id !== data.value);
-      render();
-      app.querySelector('[data-form="passage"] select')?.focus();
-      break;
   }
 }
 
 document.addEventListener('click', event => {
+  if (editorDragClick && event.target.closest('[data-plan-position]')) { editorDragClick = false; return; }
   const onboarding = event.target.closest('[data-onboarding-role]');
   if (onboarding) remember('onboarding-role', onboarding.dataset.onboardingRole);
   const button = event.target.closest('[data-action]');
@@ -591,13 +733,77 @@ document.addEventListener('click', event => {
     return;
   }
   const target = event.target.closest('[data-plan-position]');
-  if (!target) return;
-  const rect = target.getBoundingClientRect();
-  const form = app.querySelector('[data-form="point"]');
-  form.elements.x.value = Math.round((event.clientX - rect.left) / rect.width * 100);
-  form.elements.y.value = Math.round((event.clientY - rect.top) / rect.height * 100);
-  form.elements.name.focus({ preventScroll: true });
+  if (!target || !state.draft) return;
+  const editor = state.draft.editor;
+  if (editor.mode === 'points') addEditorShape('point', planPosition(event, target, 3));
+  if (editor.mode === 'rooms') {
+    const position = planPosition(event, target);
+    if (!editor.corner) {
+      editor.corner = position;
+      render();
+    } else {
+      const room = roomFromCorners(editor.corner, position);
+      if (room) addEditorShape('room', room);
+      else alertUser('editorRoomSize', true);
+    }
+  }
 });
+
+let editorDrag;
+let editorDragClick = false;
+app.addEventListener('pointerdown', event => {
+  const element = event.target.closest('[data-action="editor-point"], [data-action="editor-room"]');
+  const room = element?.dataset.action === 'editor-room';
+  const canvas = element?.closest('[data-plan-position="' + (room ? 'rooms' : 'points') + '"]');
+  const draft = state.draft;
+  if (!canvas || !draft || event.button !== 0 || !event.isPrimary) return;
+  const id = element.dataset.value;
+  const escaped = CSS.escape(id);
+  const shape = (room ? draft.plan.rooms : draft.plan.nodes).find(item => item.id === id);
+  editorDrag = {
+    element, canvas, draft, shape, room, pointerId: event.pointerId, origin: planPosition(event, canvas),
+    x: event.clientX, y: event.clientY, moved: false,
+    outgoing: canvas.querySelectorAll('[data-line-from="' + escaped + '"]'),
+    incoming: canvas.querySelectorAll('[data-line-to="' + escaped + '"]')
+  };
+  element.setPointerCapture(event.pointerId);
+});
+function dragPosition(drag, event) {
+  if (!drag.room) return planPosition(event, drag.canvas, 3);
+  const { x, y } = planPosition(event, drag.canvas);
+  return {
+    x: Math.max(0, Math.min(100 - drag.shape.width, drag.shape.x + x - drag.origin.x)),
+    y: Math.max(0, Math.min(100 - drag.shape.height, drag.shape.y + y - drag.origin.y))
+  };
+}
+app.addEventListener('pointermove', event => {
+  const drag = editorDrag;
+  if (!drag || event.pointerId !== drag.pointerId || state.draft !== drag.draft) return;
+  if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+  drag.moved = true;
+  const { x, y } = dragPosition(drag, event);
+  drag.element.style.left = x + '%';
+  drag.element.style.top = y + '%';
+  for (const line of drag.outgoing) { line.setAttribute('x1', x * 10); line.setAttribute('y1', y * 6); }
+  for (const line of drag.incoming) { line.setAttribute('x2', x * 10); line.setAttribute('y2', y * 6); }
+});
+function finishEditorDrag(event) {
+  const drag = editorDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  editorDrag = null;
+  if (!drag.moved || state.draft !== drag.draft) return;
+  if (event.type === 'pointerup') {
+    const position = dragPosition(drag, event);
+    checkpoint(drag.draft);
+    Object.assign(drag.shape, position);
+    drag.draft.editor.focusId = drag.shape.id;
+    editorDragClick = true;
+    setTimeout(() => { editorDragClick = false; }, 150);
+  }
+  render();
+}
+app.addEventListener('pointerup', finishEditorDrag);
+app.addEventListener('pointercancel', finishEditorDrag);
 
 async function change(event) {
   const target = event.target;
@@ -622,30 +828,60 @@ async function change(event) {
     const label = dialog.querySelector('[data-report-location]');
     label.hidden = !!target.value;
     label.querySelector('input').required = !target.value;
-  } else if (target.hasAttribute('data-editor-floor')) {
+  } else if (target.id === 'editor-floor') {
     state.draft.floor = target.value;
+    Object.assign(state.draft.editor, { focusId: '', corner: null });
     render();
-  } else if (target.hasAttribute('data-floor-label')) {
-    const floor = state.draft.plan.floors.find(floor => floor.id === state.draft.floor);
-    floor.label = target.value.trim();
-    app.querySelector('[data-editor-floor]').selectedOptions[0].textContent = target.value;
-  } else if (target.hasAttribute('data-floor-file')) {
+  } else if (target.id === 'editor-floor-label') {
+    target.value = app.querySelector('#editor-floor').selectedOptions[0].textContent;
+    delete target.dataset.renaming;
+  } else if (target.id === 'editor-testNeeds') {
+    state.draft.editor.testNeeds = target.checked;
+    render();
+  } else if (['editor-from', 'editor-to', 'editor-testFrom', 'editor-testTo'].includes(target.id)) {
+    state.draft.editor[target.name] = target.value;
+    if (target.name === 'testFrom' && target.value) {
+      state.draft.floor = state.draft.plan.nodes.find(node => node.id === target.value).floor;
+    }
+    render();
+  } else if (target.id === 'editor-floor-file') {
     const draft = state.draft;
-    const floor = draft.plan.floors.find(floor => floor.id === draft.floor);
-    const data = await fileData(target.files[0]);
-    if (!data) return;
-    const img = new Image();
-    img.src = data;
-    try { await img.decode(); } catch { throw new Error('badImage'); }
-    if (state.draft !== draft) return;
-    floor.image = data;
-    floor.ratio = img.naturalWidth / img.naturalHeight;
-    render();
+    const floorId = draft.floor;
+    const request = {};
+    if (!target.files[0]) return;
+    draft.pendingImages.set(floorId, request);
+    try {
+      const data = await fileData(target.files[0]);
+      const img = new Image();
+      img.src = data;
+      try { await img.decode(); } catch { throw new Error('badImage'); }
+      const floor = draft.plan.floors.find(item => item.id === floorId);
+      if (state.draft !== draft || !floor || draft.pendingImages.get(floorId) !== request) return;
+      const ratio = img.naturalWidth / img.naturalHeight;
+      if (ratio < .15 || ratio > 10) throw new Error('badImage');
+      checkpoint(draft);
+      floor.image = data;
+      floor.ratio = ratio;
+      render();
+    } finally {
+      if (draft.pendingImages.get(floorId) === request) draft.pendingImages.delete(floorId);
+    }
   }
 }
 document.addEventListener('change', event => change(event).catch(error => alertUser(error.message, true)));
 document.addEventListener('input', event => {
   const target = event.target;
+  if (target.id === 'editor-floor-label' && target.value.trim()) {
+    const draft = state.draft;
+    const floor = draft.plan.floors.find(item => item.id === draft.floor);
+    if (!target.dataset.renaming) {
+      checkpoint(draft);
+      target.dataset.renaming = 'true';
+    }
+    floor.label = target.value.trim();
+    app.querySelector('#editor-floor').selectedOptions[0].textContent = floor.label;
+    app.querySelector('[data-action="editor-undo"]').disabled = false;
+  }
   if (target.name === 'email' && target.form?.dataset.form === 'issue-claim-code') {
     const result = target.form.querySelector('.claim-code-result');
     result.hidden = true;
@@ -701,23 +937,11 @@ async function submit(form) {
     alertUser('saved');
     return;
   }
-  if (kind === 'point') {
-    if (!values.name.trim()) throw new Error('badPlan');
-    state.draft.plan.nodes.push({
-      id: newId(), name: values.name.trim(), floor: state.draft.floor, x: Number(values.x), y: Number(values.y)
-    });
+  if (['editor-point', 'editor-room', 'editor-passage'].includes(kind)) {
+    applyEditorProperties(form);
     render();
-    app.querySelector('[data-form="point"] input').focus();
-    return;
-  }
-  if (kind === 'passage') {
-    if (values.from === values.to) throw new Error('badPlan');
-    state.draft.plan.edges.push({
-      id: newId(), from: values.from, to: values.to, kind: values.kind, width: Number(values.width), length: Number(values.length),
-      handrails: data.has('handrails'), tactile: data.has('tactile')
-    });
-    render();
-    app.querySelector('[data-form="passage"] select').focus();
+    if (kind === 'editor-passage') app.querySelector('[data-form="editor-passage"] select')?.focus();
+    else editorFocus('editor-object-name');
     return;
   }
   if (kind === 'account-password') {
@@ -767,7 +991,29 @@ async function submit(form) {
   if (kind === 'publication') {
     const id = state.id;
     const draft = state.draft;
-    await api('place/' + id + '?lang=' + state.lang, 'PUT', { ...draft, claim: values.claim, description: values.description });
+    if (draft.pendingImages.size) throw new Error('editorWaitImage');
+    const layout = app.querySelector('.editor-layout');
+    const properties = layout.querySelector('form.editor-properties');
+    if (properties && draft.editor.focusId) {
+      if (!properties.checkValidity()) {
+        const position = properties.querySelector('details');
+        if (position) position.open = true;
+        properties.reportValidity();
+        return;
+      }
+      try { applyEditorProperties(properties); }
+      catch (error) {
+        formError(properties, error.message);
+        properties.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+    }
+    layout.inert = true;
+    try {
+      await api('place/' + id + '?lang=' + state.lang, 'PUT', {
+        plan: draft.plan, revision: draft.revision, features: draft.features, claim: values.claim, description: values.description
+      });
+    } finally { layout.inert = false; }
     if (state.draft !== draft) return;
     alertUser('published');
     location.hash = placeLink(id);

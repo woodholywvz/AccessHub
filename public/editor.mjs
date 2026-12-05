@@ -1,58 +1,157 @@
-import { features, kinds, nodeName } from './routing.mjs';
+import { emptyNeeds, features, kinds, nodeName } from './routing.mjs';
 import { t } from './i18n.mjs';
 import { esc, tx, lx, icon, checked, errorSlot, placeLink, selected } from './ui.mjs';
 import { checks } from './account.mjs';
-import { edgeName, planDiagram } from './place.mjs';
+import { edgeName, planDiagram, routeFor } from './place.mjs';
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(3)), value => value.toString(36)).join('-');
 export const starter = lang => ({ id: newId(), label: t(lang, 'floorOne'), image: '' });
 
-const remove = (lang, action, id) => '<button class="icon-button" data-action="' + action + '" data-value="' + esc(id) + '" aria-label="' +
-  tx(lang, 'delete') + '" title="' + tx(lang, 'delete') + '">' + icon('close', 17) + '</button>';
-
 export function draftFor(place, lang) {
   const plan = place.plan ? structuredClone(place.plan) : { floors: [starter(lang)], nodes: [], edges: [] };
-  return { description: place.description || '', features: [...place.features], plan, floor: plan.floors[0].id, revision: place.revision || 0 };
+  plan.rooms ||= [];
+  return {
+    description: place.description || '', features: [...(place.features || [])], plan, floor: plan.floors[0].id,
+    revision: place.revision || 0, history: [], pendingImages: new Map(), editor: {
+      mode: 'points', focusId: '', from: '', to: '', corner: null, testFrom: '', testTo: '', testNeeds: false
+    }
+  };
 }
 
-export function showEditor({ lang, place, draft }) {
-  const plan = draft.plan;
+export function checkpoint(draft) {
+  const snapshot = { ...draft.plan };
+  for (const key of ['floors', 'nodes', 'edges', 'rooms']) snapshot[key] = draft.plan[key].map(item => ({ ...item }));
+  draft.history.push({ plan: snapshot, floor: draft.floor });
+  if (draft.history.length > 20) draft.history.shift();
+}
+
+export function undoPlan(draft) {
+  const previous = draft.history.pop();
+  if (!previous) return;
+  Object.assign(draft, previous);
+  Object.assign(draft.editor, { focusId: '', from: '', to: '', corner: null });
+}
+
+export function roomFromCorners(first, second) {
+  const x = Math.min(first.x, second.x), y = Math.min(first.y, second.y);
+  const width = Math.abs(first.x - second.x), height = Math.abs(first.y - second.y);
+  return width >= 2 && height >= 2 ? { x, y, width, height } : null;
+}
+
+function editorButton(lang, action, label, value = '', options = {}) {
+  return '<button type="button" class="button secondary ' + (options.className || '') + '" data-action="' + action + '" data-value="' + esc(value) + '"' +
+    (options.disabled ? ' disabled' : '') + (options.pressed === undefined ? '' : ' aria-pressed="' + options.pressed + '"') + '>' +
+    tx(lang, label) + '</button>';
+}
+
+function itemList(items, label, action, current, lang) {
+  if (!items.length) return '';
+  return '<ul class="editor-items">' + items.map(item => '<li><button type="button" data-action="' + action + '" data-value="' +
+    esc(item.id) + '" aria-pressed="' + (item.id === current) + '">' + label(item, lang) + '</button></li>').join('') + '</ul>';
+}
+
+function nodeSelect(lang, plan, field, label, value, excluded = '') {
+  return '<label><span>' + tx(lang, label) + '</span><select id="editor-' + field + '" name="' + field + '" required><option value="">' +
+    tx(lang, 'chooseRoutePoint') + '</option>' + plan.nodes.map(node => '<option value="' + esc(node.id) + '"' + selected(value === node.id) +
+      (excluded === node.id ? ' disabled' : '') + '>' + esc(nodeName(node, lang)) +
+      (plan.floors.length > 1 ? ' · ' + lx(lang, plan.floors.find(floor => floor.id === node.floor)?.label) : '') + '</option>').join('') + '</select></label>';
+}
+
+function numberField(lang, name, label, value, min, max, step = '1') {
+  return '<label><span>' + tx(lang, label) + '</span><input name="' + name + '" type="number" inputmode="decimal" min="' + min +
+    '" max="' + max + '" step="' + step + '" value="' + esc(value) + '" required></label>';
+}
+
+function shapeEditor(lang, draft, room) {
+  const { plan, floor, editor } = draft;
+  const items = (room ? plan.rooms : plan.nodes).filter(item => item.floor === floor);
+  const item = items.find(candidate => candidate.id === editor.focusId);
+  const type = room ? 'room' : 'point';
+  const hint = room ? (editor.corner ? 'editorRoomSecond' : 'editorRoomsHint') : 'editorPointsHint';
+  const caption = room ? 'roomName' : 'pointName';
+  return '<h2>' + tx(lang, room ? 'editorRooms' : 'points') + '</h2><p>' + tx(lang, hint) + '</p>' +
+    editorButton(lang, 'editor-add-' + type, room ? 'addRoom' : 'addPoint', '', { disabled: (room ? plan.rooms : plan.nodes).length >= 150 }) +
+    (item ? '<form class="editor-properties" data-form="editor-' + type + '"><label><span>' + tx(lang, caption) +
+      '</span><input id="editor-object-name" name="name" value="' + esc(nodeName(item, lang)) + '" maxlength="' + (room ? 70 : 100) +
+      '" required></label><details><summary>' + tx(lang, 'editorPosition') + '</summary><div class="field-grid">' +
+      numberField(lang, 'x', 'coordinateX', item.x, 0, 100, room ? '1' : 'any') +
+      numberField(lang, 'y', 'coordinateY', item.y, 0, 100, room ? '1' : 'any') +
+      (room ? numberField(lang, 'width', 'roomWidth', item.width, 2, 100) + numberField(lang, 'height', 'roomHeight', item.height, 2, 100) : '') +
+      '</div></details>' + errorSlot() + '<div class="guide-actions"><button class="button primary">' + tx(lang, 'applyEditorEdit') + '</button>' +
+      editorButton(lang, 'editor-remove-' + type, 'delete', item.id) + '</div></form>' : '') +
+    itemList(items, (entry, language) => esc(nodeName(entry, language)), 'editor-' + type, editor.focusId, lang);
+}
+
+function passageEditor(lang, draft) {
+  const { plan, floor, editor } = draft;
+  const ids = new Set(plan.nodes.filter(node => node.floor === floor).map(node => node.id));
+  const edges = plan.edges.filter(edge => ids.has(edge.from) || ids.has(edge.to));
+  const current = edges.find(edge => edge.id === editor.focusId);
+  const typeOptions = kinds.map(kind => '<option value="' + kind + '"' + selected(current?.kind === kind) + '>' + tx(lang, kind) + '</option>').join('');
+  const form = '<form class="editor-properties" data-form="editor-passage">' + (current ?
+    '<p><strong>' + esc(edgeName({ plan }, current, lang)) + '</strong></p>' :
+    '<div class="field-grid">' + nodeSelect(lang, plan, 'from', 'from', editor.from, editor.to) +
+    nodeSelect(lang, plan, 'to', 'to', editor.to, editor.from) + '</div>') +
+    '<label><span>' + tx(lang, 'kind') + '</span><select name="kind" aria-label="' + tx(lang, 'kind') + '">' + typeOptions + '</select></label><div class="field-grid">' +
+    numberField(lang, 'width', 'width', current?.width, 20, 1000) + numberField(lang, 'length', 'length', current?.length, 1, 2000, 'any') +
+    '</div>' + checks(lang, current || {}, ['handrails', 'tactile']) + errorSlot() + '<div class="guide-actions">' +
+    '<button class="button primary"' + (!current && plan.edges.length >= 300 ? ' disabled' : '') + '>' +
+    tx(lang, current ? 'applyEditorEdit' : 'addPassage') + '</button>' +
+    (current ? editorButton(lang, 'editor-remove-passage', 'delete', current.id) : '') + '</div></form>';
+  return '<h2>' + tx(lang, 'passages') + '</h2><p>' + tx(lang, plan.nodes.length > 1 ? 'editorPassagesHint' : 'editorNeedPoints') + '</p>' +
+    (current ? editorButton(lang, 'editor-new-passage', 'editorNewPassage') : '') +
+    (plan.nodes.length > 1 ? form : '') + itemList(edges, edge => esc(edgeName({ plan }, edge, lang)), 'editor-passage', editor.focusId, lang);
+}
+
+function checkEditor(lang, draft, outcome, from, to, profile) {
+  const { plan, editor } = draft;
+  const route = outcome.route;
+  const loose = plan.nodes.filter(node => !plan.edges.some(edge => edge.from === node.id || edge.to === node.id));
+  return '<h2>' + tx(lang, 'editorCheckRoute') + '</h2><p>' + tx(lang, 'editorCheckHint') + '</p>' +
+    (plan.nodes.length > 1 ? '<div class="editor-properties"><div class="field-grid">' +
+      nodeSelect(lang, plan, 'testFrom', 'from', from, to) + nodeSelect(lang, plan, 'testTo', 'to', to, from) + '</div>' +
+      (profile ? '<label class="feature-check"><input id="editor-testNeeds" type="checkbox"' + checked(editor.testNeeds) +
+        '>' + tx(lang, 'editorUseNeeds') + '</label>' : '') +
+      (from && to ? '<div class="editor-test-result" role="status">' + (route ?
+        '<strong>' + tx(lang, 'duration') + ' · ' + new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(route.distance) + ' ' + tx(lang, 'meter') +
+        '</strong><ol class="steps">' + route.points.map(node => '<li>' + esc(nodeName(node, lang)) +
+        (plan.floors.length > 1 ? '<small>' + lx(lang, plan.floors.find(floor => floor.id === node.floor)?.label) + '</small>' : '') + '</li>').join('') + '</ol>' :
+        '<p>' + tx(lang, 'noRoute') + '</p>') + '</div>' : '') + '</div>' : '<p>' + tx(lang, 'editorNeedPoints') + '</p>') +
+    (loose.length ? '<p class="editor-loose">' + tx(lang, 'editorLoosePoints') + ' · ' + loose.length + '</p>' : '');
+}
+
+export function showEditor({ lang, place, draft, user }) {
+  const { plan, editor } = draft;
   const floor = plan.floors.find(item => item.id === draft.floor);
-  const current = plan.nodes.filter(node => node.floor === floor.id);
-  const options = plan.nodes.map(node => '<option value="' + esc(node.id) + '">' + esc(nodeName(node, lang)) +
-    (plan.floors.length > 1 ? ' · ' + lx(lang, plan.floors.find(item => item.id === node.floor)?.label) : '') + '</option>').join('');
-  const kindOptions = kinds.map(kind => '<option value="' + kind + '">' + tx(lang, kind) + '</option>').join('');
+  const checking = editor.mode === 'check';
+  const from = checking ? editor.testFrom : editor.mode === 'passages' ? editor.from : '';
+  const to = checking ? editor.testTo : editor.mode === 'passages' ? editor.to : '';
+  const outcome = checking ? routeFor({ ...place, plan }, { from, to }, editor.testNeeds ? user?.needs || emptyNeeds : emptyNeeds) : {};
+  const inspector = checking ? checkEditor(lang, draft, outcome, from, to, user?.needs) :
+    editor.mode === 'passages' ? passageEditor(lang, draft) : shapeEditor(lang, draft, editor.mode === 'rooms');
   return '<a class="text-back" href="' + placeLink(place.id) + '">' + icon('back', 19) + lx(lang, place.title) +
     '</a><div class="editor-title"><h1>' + tx(lang, 'draft') + '</h1><button class="button primary" form="publication-form">' +
-    icon('check', 18) + tx(lang, 'publish') + '</button></div><div class="editor-layout"><div><section class="surface editor-panel">' +
-    '<form id="publication-form" data-form="publication"><h2>' + tx(lang, 'accessibility') + '</h2><label><span>' + tx(lang, 'description') +
-    '</span><textarea name="description" rows="3" maxlength="2000" data-draft-description>' + esc(draft.description) + '</textarea></label>' +
-    checks(lang, draft.features, features, 'feature-') + (place.claimRequired ? '<label><span>' + tx(lang, 'claimCode') +
-      '</span><input name="claim" value="' + esc(draft.claim || '') + '" maxlength="43" autocomplete="off" required><small>' + tx(lang, 'claimHint') +
-      '</small></label>' : '') + errorSlot() + '</form></section><section class="surface editor-panel"><div class="panel-heading"><h2>' +
-    tx(lang, 'floors') + '</h2><button class="button secondary small" data-action="editor-floor-add"' + (plan.floors.length >= 5 ? ' disabled' : '') + '>' +
-    icon('plus', 16) + tx(lang, 'addFloor') + '</button></div><div class="floor-editor-controls"><label><span>' + tx(lang, 'floor') +
-    '</span><select data-editor-floor>' + plan.floors.map(item => '<option value="' + esc(item.id) + '"' + selected(item.id === floor.id) +
-    '>' + lx(lang, item.label) + '</option>').join('') + '</select></label>' + (plan.floors.length > 1 ? remove(lang, 'editor-floor-remove', floor.id) : '') +
-    '</div><label><span>' + tx(lang, 'floorName') + '</span><input value="' + esc(floor.label) + '" maxlength="70" data-floor-label></label>' +
-    '<label><span>' + tx(lang, 'floorImage') + '</span><input type="file" accept="image/png,image/jpeg,image/webp" data-floor-file><small>' +
-    tx(lang, 'fileFormats') + '</small></label>' + planDiagram(lang, plan, floor, { editor: true }) + '</section></div><div>' +
-    '<section class="surface editor-panel"><h2>' + tx(lang, 'points') + '</h2><p>' + tx(lang, 'pointHint') +
-    '</p><form data-form="point"><label><span>' + tx(lang, 'pointName') + '</span><input name="name" maxlength="100" required></label>' +
-    '<div class="field-grid"><label><span>' + tx(lang, 'coordinateX') + '</span><input name="x" type="number" min="0" max="100" value="50" required></label>' +
-    '<label><span>' + tx(lang, 'coordinateY') + '</span><input name="y" type="number" min="0" max="100" value="50" required></label></div>' +
-    errorSlot() + '<button class="button secondary small"' + (plan.nodes.length >= 150 ? ' disabled' : '') + '>' +
-    icon('plus', 17) + tx(lang, 'addPoint') + '</button></form>' + (current.length ? '<ul class="editor-items">' + current.map(node =>
-      '<li><span>' + esc(node.name) + '</span>' + remove(lang, 'editor-point-remove', node.id) + '</li>').join('') + '</ul>' : '') +
-    '</section><section class="surface editor-panel"><h2>' + tx(lang, 'passages') + '</h2>' + (plan.nodes.length > 1 ?
-      '<form data-form="passage"><div class="field-grid"><label><span>' + tx(lang, 'from') + '</span><select name="from" aria-label="' + tx(lang, 'from') + '">' + options +
-      '</select></label><label><span>' + tx(lang, 'to') + '</span><select name="to" aria-label="' + tx(lang, 'to') + '">' + options +
-      '</select></label></div><label><span>' + tx(lang, 'kind') + '</span><select name="kind" aria-label="' + tx(lang, 'kind') + '">' + kindOptions +
-      '</select></label><div class="field-grid"><label><span>' + tx(lang, 'width') + '</span><input name="width" type="number" min="20" max="1000" required></label>' +
-      '<label><span>' + tx(lang, 'length') + '</span><input name="length" type="number" min="1" max="2000" step="0.1" required></label></div>' +
-      checks(lang, [], ['handrails', 'tactile']) + errorSlot() + '<button class="button secondary small"' + (plan.edges.length >= 300 ? ' disabled' : '') + '>' +
-      icon('plus', 17) + tx(lang, 'addPassage') + '</button></form>' : '') +
-    (plan.edges.length ? '<ul class="editor-items">' + plan.edges.map(edge => '<li><span>' + esc(edgeName({ plan }, edge, lang)) +
-      '<small>' + tx(lang, edge.kind) + ' · ' + edge.width + ' ' + tx(lang, 'centimeters') + '</small></span>' +
-      remove(lang, 'editor-passage-remove', edge.id) + '</li>').join('') + '</ul>' : '') + '</section></div></div>';
+    icon('check', 18) + tx(lang, 'publish') + '</button></div><div class="editor-layout"><section class="surface editor-panel editor-workspace">' +
+    '<div class="editor-tools" aria-label="' + tx(lang, 'editorTools') + '">' +
+    [['points','points'], ['passages','passages'], ['rooms','editorRooms'], ['check','editorCheckRoute']].map(([mode, label]) =>
+      editorButton(lang, 'editor-mode', label, mode, { pressed: editor.mode === mode, className: editor.mode === mode ? 'selected' : '' })).join('') +
+    '</div><div class="editor-floor-bar"><label><span>' + tx(lang, 'floor') + '</span><select id="editor-floor">' +
+    plan.floors.map(item => '<option value="' + esc(item.id) + '"' + selected(item.id === floor.id) + '>' + lx(lang, item.label) + '</option>').join('') +
+    '</select></label>' + editorButton(lang, 'editor-floor-add', 'addFloor', '', { disabled: plan.floors.length >= 5 }) +
+    editorButton(lang, 'editor-undo', 'editorUndo', '', { disabled: !draft.history.length }) + '</div>' +
+    planDiagram(lang, plan, floor, { editor, from, to, ...outcome }) +
+    '<details class="editor-settings">' + '<summary>' + tx(lang, 'editorFloorSettings') + '</summary>' +
+    '<label><span>' + tx(lang, 'floorName') + '</span><input id="editor-floor-label" value="' + lx(lang, floor.label) + '" maxlength="70"></label>' +
+    '<label><span>' + tx(lang, 'floorImage') + '</span><input id="editor-floor-file" type="file" accept="image/png,image/jpeg,image/webp">' +
+    '<small>' + tx(lang, 'fileFormats') + '</small></label><div class="guide-actions">' +
+    (floor.image ? editorButton(lang, 'editor-background-remove', 'editorRemoveImage') : '') +
+    (plan.floors.length > 1 ? editorButton(lang, 'editor-floor-remove', 'editorRemoveFloor', floor.id) : '') +
+    '</div></details></section><section class="surface editor-panel editor-inspector" aria-label="' + tx(lang, 'editorDetails') + '">' +
+    inspector + '</section>' +
+    '<section class="surface editor-panel editor-publication"><form id="publication-form" data-form="publication"><h2>' + tx(lang, 'accessibility') +
+    '</h2><label><span>' + tx(lang, 'description') + '</span><textarea name="description" rows="3" maxlength="2000" data-draft-description>' +
+    esc(draft.description) + '</textarea></label>' + checks(lang, draft.features, features, 'feature-') +
+    (place.claimRequired ? '<label><span>' + tx(lang, 'claimCode') + '</span><input name="claim" value="' + esc(draft.claim || '') +
+      '" maxlength="43" autocomplete="off" required><small>' + tx(lang, 'claimHint') + '</small></label>' : '') +
+    errorSlot() + '</form></section></div>';
 }

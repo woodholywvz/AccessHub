@@ -13,19 +13,21 @@ export function routeFor(place, detail, profile = emptyNeeds) {
 const shape = (x, y, w, h, kind = '') => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="12" class="room ' + kind + '"/>';
 function demoLayout() {
   return '<rect x="55" y="50" width="891" height="500" rx="24" class="plan-hull"/>' +
-    shape(75, 70, 260, 159) + shape(361, 70, 279, 159, 'quiet') + shape(675, 70, 252, 159) +
     shape(75, 241, 260, 140, 'quiet') + shape(479, 302, 184, 90) +
     shape(75, 482, 260, 48) + shape(480, 482, 183, 48, 'quiet') + shape(809, 307, 118, 77, 'quiet') +
     '<path d="M81 454h243m135 0h200m135 0h119M370 247v177m109-177v32m195-32v183m120-182v44m-714-59h242" class="plan-detail"/>';
 }
 
-export function planDiagram(lang, plan, floor, { demo = false, route = null, from, to, next, blocked = new Set(), editor = false } = {}) {
+export function planDiagram(lang, plan, floor, { demo = false, route = null, from, to, next, blocked = new Set(), editor, pickDestination = false } = {}) {
   const points = plan.nodes.filter(node => node.floor === floor.id);
   const nodes = new Map(points.map(point => [point.id, point]));
   const visible = plan.edges.filter(edge => nodes.has(edge.from) && nodes.has(edge.to));
   const line = (edge, className) => {
     const a = nodes.get(edge.from), b = nodes.get(edge.to);
-    return '<line x1="' + a.x * 10 + '" x2="' + b.x * 10 + '" y1="' + a.y * 6 + '" y2="' + b.y * 6 + '" class="' + className + '" vector-effect="non-scaling-stroke"/>';
+    return '<line x1="' + a.x * 10 + '" x2="' + b.x * 10 + '" y1="' + a.y * 6 + '" y2="' + b.y * 6 + '" class="' + className + '"' +
+      (editor ? ' data-line-from="' + esc(edge.from) + '" data-line-to="' + esc(edge.to) + '"' : '') +
+      (editor?.mode === 'passages' ? ' data-action="editor-passage" data-value="' + esc(edge.id) + '"' : '') +
+      ' vector-effect="non-scaling-stroke"/>';
   };
   const crosses = visible.filter(edge => blocked.has(edge.id)).map(edge => {
     const a = nodes.get(edge.from), b = nodes.get(edge.to);
@@ -33,18 +35,38 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
     return '<span class="plan-block" style="left:' + x + '%;top:' + y + '%" title="' + tx(lang, 'blockage') + '">' + icon('close', 16) + '</span>';
   }).join('');
   const highlight = new Set(route?.segments.map(edge => edge.id));
+  const rooms = (plan.rooms || []).filter(room => room.floor === floor.id).map(room => {
+    const target = editor?.mode === 'rooms';
+    const tag = target ? 'button' : 'span';
+    return '<' + tag + ' class="plan-room' + (target && room.id === editor.focusId ? ' is-selected' : '') + '" style="left:' +
+      Number(room.x) + '%;top:' + Number(room.y) + '%;width:' + Number(room.width) + '%;height:' + Number(room.height) + '%"' +
+      (target ? ' type="button" data-action="editor-room" data-value="' + esc(room.id) + '" aria-pressed="' + (room.id === editor.focusId) + '"' : '') +
+    '><span>' + lx(lang, room.name) + '</span></' + tag + '>';
+  }).join('');
+  const corner = editor?.corner;
   return '<div class="plan-canvas ' + (demo ? 'demo-canvas' : '') + '" style="--plan-ratio:' + (Number(floor.ratio) || 1.667) +
-    '"' + (editor ? ' data-plan-position' : '') + ' aria-label="' + tx(lang, 'floorPlan') + ' · ' + lx(lang, floor.label) + '">' +
-    (floor.image ? '<img class="floor-image" alt="' + tx(lang, 'floorPlan') + '" src="' + esc(floor.image) + '">' : '') +
-    '<svg class="plan-svg" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' + (demo ? demoLayout() : '') +
+    '"' + (editor ? ' data-plan-position="' + esc(editor.mode) + '"' : '') + ' aria-label="' + tx(lang, 'floorPlan') + ' · ' + lx(lang, floor.label) + '">' +
+    (floor.image ? '<img class="floor-image" alt="' + tx(lang, 'floorPlan') + '" draggable="false" src="' + esc(floor.image) + '">' : '') +
+    (demo ? '<svg class="plan-svg demo-layout" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' + demoLayout() + '</svg>' : '') + rooms +
+    '<svg class="plan-svg" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' +
     visible.map(edge => line(edge, blocked.has(edge.id) ? 'plan-line blocked' : 'plan-line')).join('') +
-    visible.filter(edge => highlight.has(edge.id)).map(edge => line(edge, 'route-line')).join('') + '</svg>' + crosses +
+    visible.filter(edge => highlight.has(edge.id) || (editor?.mode === 'passages' && editor.focusId === edge.id))
+      .map(edge => line(edge, 'route-line')).join('') +
+    (editor?.mode === 'passages' ? visible.map(edge => line(edge, 'plan-edge-hit')).join('') : '') + '</svg>' + crosses +
+    (corner ? '<span class="plan-corner" style="left:' + corner.x + '%;top:' + corner.y + '%" aria-hidden="true"></span>' : '') +
     points.map(point => {
       const endpoint = point.id === from || point.id === to;
       const labeled = endpoint || point.id === next || editor || (demo && ['restroom', 'exit'].includes(point.id));
-      return '<span class="plan-node ' + (endpoint ? 'endpoint' : point.id === next ? 'next-point' : '') + '" style="left:' + point.x + '%;top:' + point.y + '%">' +
+      const action = editor ? (editor.mode !== 'rooms' ? 'editor-point' : '') : pickDestination && point.id !== from ? 'plan-destination' : '';
+      const tag = action ? 'button' : 'span';
+      const picked = editor?.mode === 'points' && point.id === editor.focusId;
+      return '<' + tag + ' class="plan-node ' + (endpoint ? 'endpoint' : point.id === next ? 'next-point' : '') +
+        (picked ? ' is-selected' : '') + '" style="left:' + point.x + '%;top:' + point.y + '%"' +
+        (action ? ' type="button" data-action="' + action + '" data-value="' + esc(point.id) + '" aria-label="' + esc(nodeName(point, lang)) + '"' +
+          (editor?.mode === 'points' ? ' aria-pressed="' + picked + '"' : '') : '') + '>' +
         (point.id === to ? '<span>B</span>' : point.id === from ? '<span>A</span>' : '') +
-        (labeled ? '<span class="plan-node-label">' + esc(nodeName(point, lang)) + '</span>' : '') + '</span>';
+        (labeled || action ? '<span class="plan-node-label' + (labeled ? '' : ' on-focus') + '">' + esc(nodeName(point, lang)) + '</span>' : '') +
+        '</' + tag + '>';
     }).join('') + '</div>';
 }
 
@@ -107,7 +129,7 @@ function planSection(lang, place, detail, profile) {
       tx(lang, explainNoRoute(plan, from, detail.to, profile, blocked)) + '</p></div>');
   return '<div class="plan-layout' + (guiding ? ' guiding' : '') + '" id="route-panel" tabindex="-1"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
     tx(lang, 'floorPlan') + '</h2></div>' + floorSelect(lang, plan, floor.id) + '</div>' +
-    planDiagram(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? route?.points[1]?.id : null, blocked }) +
+    planDiagram(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? route?.points[1]?.id : null, blocked, pickDestination: !guiding }) +
     (place.demo ? '<div class="demo-control">' +
       '<p role="status">' + icon(detail.closed ? 'alert' : 'info', 18) + '<span>' +
       tx(lang, detail.closed ? route?.segments.some(edge => edge.id === 'side-turn') ? 'newRoute' : 'blockage' : 'demoHint') +

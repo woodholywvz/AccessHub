@@ -67,6 +67,17 @@ export function publication(value) {
   }));
   if (floors.some(floor => !floor.label)) fail('badPlan');
   const floorIds = unique(floors);
+  const roomData = plan.rooms ?? [];
+  if (!Array.isArray(roomData) || roomData.length > 150) fail('badPlan');
+  const rooms = roomData.map(room => ({
+    id: identifier(room?.id), floor: identifier(room.floor), name: plain(room.name, 70),
+    x: Number(room.x), y: Number(room.y), width: Number(room.width), height: Number(room.height)
+  }));
+  unique(rooms);
+  if (rooms.some(room => !room.name || !floorIds.has(room.floor) ||
+    [room.x, room.y, room.width, room.height].some(value => !Number.isInteger(value)) ||
+    room.x < 0 || room.y < 0 || room.width < 2 || room.height < 2 ||
+    room.x + room.width > 100 || room.y + room.height > 100)) fail('badPlan');
   const nodes = plan.nodes.map(node => ({
     id: identifier(node.id), name: plain(node.name, 100), floor: identifier(node.floor), x: Number(node.x), y: Number(node.y)
   }));
@@ -85,6 +96,6 @@ export function publication(value) {
 
   return {
     description: plain(value.description, 2000), features: Array.isArray(value.features) ? features.filter(key => value.features.includes(key)) : [],
-    plan: { floors, nodes, edges }
+    plan: { floors, nodes, edges, rooms }
   };
 }

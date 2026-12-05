@@ -6,6 +6,14 @@ const edge = (id, from, to, width, length, options = {}) => ({
 
 export const demoPlan = {
   floors: [{ id: 'f1', label: names('1 этаж', '1-қабат', 'Floor 1') }],
+  rooms: [
+    { id: 'reading-room', floor: 'f1', x: 8, y: 12, width: 25, height: 26,
+      name: names('Читальный зал', 'Оқу залы', 'Reading room') },
+    { id: 'book-collection', floor: 'f1', x: 36, y: 12, width: 27, height: 26,
+      name: names('Книжный фонд', 'Кітап қоры', 'Book collection') },
+    { id: 'service-desk', floor: 'f1', x: 68, y: 12, width: 24, height: 26,
+      name: names('Информация', 'Ақпарат', 'Information') }
+  ],
   nodes: [
     node('entry', 15, 76, 'Главный вход', 'Бас кіреберіс', 'Main entrance'),
     node('hall', 42, 76, 'Холл', 'Дәліз', 'Lobby'),
