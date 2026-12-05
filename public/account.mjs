@@ -27,6 +27,13 @@ function accountMethods({ lang, hosted, methods, identity, user }) {
     tx(lang, methods.password ? 'linkChatGPTHint' : 'addPasswordHint') + '</p>' + control + '</section>';
 }
 
+function adminPanel(lang) {
+  return '<form class="surface profile-form profile-admin" data-form="grant-admin"><h2>' + tx(lang, 'adminAccess') + '</h2><p>' +
+    tx(lang, 'adminGrantHint') + '</p><label><span>' + tx(lang, 'adminRecipient') + '</span><input name="email" type="email" required ' +
+    'maxlength="250" autocomplete="off" autocapitalize="none" spellcheck="false"></label>' + errorSlot() +
+    '<button class="button primary">' + tx(lang, 'adminGrant') + '</button><p class="admin-result" role="status" hidden></p></form>';
+}
+
 export function profilePage(state) {
   const { lang, user, hosted, identity } = state;
   if (!user) return '<div class="surface auth-intro"><span class="place-icon mint">' + icon('user', 27) + '</span><h1>' +
@@ -35,15 +42,17 @@ export function profilePage(state) {
     '</button><button class="button secondary" data-action="register">' + tx(lang, 'register') + '</button></div>' +
     (hosted ? '<div class="auth-other">' + chatGPTOption(lang, identity) + '</div>' : '') + '</div>';
   const organization = user.role === 'organization';
+  const canManagePlaces = organization || user.isAdmin;
   return '<div class="profile-layout"><section class="surface account-summary"><span class="avatar big">' + esc(user.name[0]?.toUpperCase()) +
     '</span><h1>' + tx(lang, 'account') + '</h1><strong>' + esc(user.name) + '</strong><p>' + esc(user.email) +
-    '</p><span class="tag">' + tx(lang, user.role) + '</span><button class="button secondary" data-action="logout">' + tx(lang, 'signOut') +
+    '</p><span class="tag">' + tx(lang, user.role) + '</span>' + (user.isAdmin ? '<span class="tag">' + tx(lang, 'admin') + '</span>' : '') +
+    '<button class="button secondary" data-action="logout">' + tx(lang, 'signOut') +
     '</button></section><div><form class="surface profile-form" data-form="profile"><h2>' + tx(lang, 'needs') + '</h2><p>' + tx(lang, 'needsText') +
     '</p><label><span>' + tx(lang, organization ? 'orgName' : 'name') + '</span><input name="name" value="' + esc(user.name) +
     '" maxlength="90" required autocomplete="name"></label><label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
     esc(user.needs.width || '') + '" aria-label="' + tx(lang, 'minWidth') + '" aria-describedby="width-hint"><small id="width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
     checks(lang, user.needs, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button></form>' +
-    accountMethods(state) + (organization ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
+    (user.isAdmin ? adminPanel(lang) : '') + accountMethods(state) + (canManagePlaces ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
       '</p><a class="button secondary" href="#/map">' + icon('map', 18) + tx(lang, 'explore') + '</a></section>' : '') + '</div></div>';
 }
 

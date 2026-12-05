@@ -295,6 +295,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 18
 .feature-check { display: flex; align-items: center; gap: 7px; min-height: 42px; padding: 6px 8px; background: var(--surface-raised); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; font-size: .85rem; }
 .feature-check:has(input:checked) { background: var(--mint-bg); color: var(--mint-fg); }
 .profile-org { margin-top: 12px; }
+.profile-admin { margin-top: 12px; }
 .editor-title { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 12px; }
 .editor-layout { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 13px; }
 .editor-panel { margin-bottom: 13px; }

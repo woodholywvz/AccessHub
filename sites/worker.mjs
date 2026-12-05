@@ -3,6 +3,7 @@ import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces } from '../server/catalog.mjs';
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
+import { grantAdmin } from '../server/admin.mjs';
 import { authenticate, authInfo, passwordAccount, registerChatGPT, addAccountPassword, linkChatGPT, logOut } from './authentication.mjs';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -300,6 +301,12 @@ async function api(request, env, context, url) {
     if (path === '/api/profile/password') return json(await addAccountPassword(request, env, context, auth, await readBody(request, 8_192)));
     if (path === '/api/profile/link-chatgpt') return json(await linkChatGPT(env, auth));
     if (path === '/api/logout') return logOut(env, auth);
+    if (path === '/api/admin/grants') {
+      requireUser(user);
+      if (!isAdmin(user)) fail('forbidden', 403);
+      const { email } = await readBody(request, 8_192);
+      return json(await grantAdmin((query, value) => all(env, query, value), email));
+    }
   }
   if (method === 'PUT' && path === '/api/profile') return writeProfile(request, env, user);
 

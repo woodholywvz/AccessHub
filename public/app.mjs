@@ -289,7 +289,18 @@ function readRoute() {
   document.querySelector('#main').focus({ preventScroll: true });
   if (state.place && shared) focusSection('route-panel');
   if (['place', 'edit'].includes(next)) loadPlace({ reset: true });
+  if (next === 'profile' && state.booted && state.user) refreshAdminRole();
   if (isCatalog(next) && state.search.reload && !state.search.loading) runSearch('search', state.query, false);
+}
+
+async function refreshAdminRole() {
+  const id = state.user.id;
+  try {
+    const { user } = await api('bootstrap');
+    if (user?.id !== id || state.user?.id !== id || user.isAdmin === state.user.isAdmin) return;
+    state.user.isAdmin = user.isAdmin;
+    if (state.view === 'profile') render();
+  } catch {}
 }
 
 async function runSearch(type, q, append) {
@@ -627,6 +638,15 @@ async function submit(form) {
   const data = new FormData(form);
   const values = Object.fromEntries(data);
   const kind = form.dataset.form;
+  if (kind === 'grant-admin') {
+    const result = form.querySelector('.admin-result');
+    result.hidden = true;
+    const { granted } = await api('admin/grants', 'POST', { email: values.email });
+    result.textContent = t(state.lang, granted ? 'adminGranted' : 'adminAlreadyGranted');
+    result.hidden = false;
+    if (granted) form.reset();
+    return;
+  }
   if (kind === 'search') return submitCatalog(values.q.trim());
   if (kind === 'inside') return runSearch(kind, values.q.trim(), false);
   if (kind === 'route-requirements') {

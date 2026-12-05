@@ -23,7 +23,7 @@ function siteIdentity(request) {
 }
 
 function userRecord(row) {
-  return row && { id: row.id, name: row.name, email: row.email, role: row.role, needs: JSON.parse(row.needs) };
+  return row && { id: row.id, name: row.name, email: row.email, role: row.role, isAdmin: !!row.is_admin, needs: JSON.parse(row.needs) };
 }
 
 export async function authenticate(request, env) {

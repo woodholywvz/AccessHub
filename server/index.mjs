@@ -9,6 +9,7 @@ import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces } from './catalog.mjs';
 import { fail, plain, preferences, image, publication } from './validation.mjs';
+import { grantAdmin } from './admin.mjs';
 import { validInvite } from './claims.mjs';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
@@ -256,6 +257,12 @@ async function api(req, res, url) {
     if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(hash(token));
     res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
     return json(res, { user: null });
+  }
+  if (method === 'POST' && path === '/api/admin/grants') {
+    requireUser(user);
+    if (!user.is_admin) fail('forbidden', 403);
+    const { email } = await body(req);
+    return json(res, await grantAdmin((query, value) => db.prepare(query).all(value), email));
   }
   if (method === 'PUT' && path === '/api/profile') {
     requireUser(user);
