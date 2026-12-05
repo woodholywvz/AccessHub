@@ -1,0 +1,148 @@
+import { emptyNeeds, findRoute, needs, nodeName } from './routing.mjs';
+import { t } from './i18n.mjs';
+import { esc, tx, lx, icon, selected, placeLink, editLink, featureTags, notice } from './ui.mjs';
+import { placeCard } from './discover.mjs';
+
+export function routeFor(place, detail, profile = emptyNeeds) {
+  const blocked = new Set(place.reports?.filter(report => report.status === 'active' && report.edgeId).map(report => report.edgeId));
+  if (detail.closed) blocked.add('main-hall');
+  return { blocked, route: place.plan ? findRoute(place.plan, detail.from, detail.to, profile, blocked) : null };
+}
+
+const shape = (x, y, w, h, kind = '') => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="12" class="room ' + kind + '"/>';
+function demoLayout() {
+  return '<rect x="55" y="50" width="891" height="500" rx="24" class="plan-hull"/>' +
+    shape(75, 70, 260, 159) + shape(361, 70, 279, 159, 'quiet') + shape(675, 70, 252, 159) +
+    shape(75, 241, 260, 140, 'quiet') + shape(479, 302, 184, 90) +
+    shape(75, 482, 260, 48) + shape(480, 482, 183, 48, 'quiet') + shape(809, 307, 118, 77, 'quiet') +
+    '<path d="M81 454h243m135 0h200m135 0h119M370 247v177m109-177v32m195-32v183m120-182v44m-714-59h242" class="plan-detail"/>';
+}
+
+export function planDiagram(lang, plan, floor, { demo = false, route = null, from, to, blocked = new Set(), editor = false } = {}) {
+  const points = plan.nodes.filter(node => node.floor === floor.id);
+  const nodes = new Map(points.map(point => [point.id, point]));
+  const visible = plan.edges.filter(edge => nodes.has(edge.from) && nodes.has(edge.to));
+  const line = (edge, className) => {
+    const a = nodes.get(edge.from), b = nodes.get(edge.to);
+    return '<line x1="' + a.x * 10 + '" x2="' + b.x * 10 + '" y1="' + a.y * 6 + '" y2="' + b.y * 6 + '" class="' + className + '" vector-effect="non-scaling-stroke"/>';
+  };
+  const crosses = visible.filter(edge => blocked.has(edge.id)).map(edge => {
+    const a = nodes.get(edge.from), b = nodes.get(edge.to);
+    const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+    return '<span class="plan-block" style="left:' + x + '%;top:' + y + '%" title="' + tx(lang, 'blockage') + '">' + icon('close', 16) + '</span>';
+  }).join('');
+  const highlight = new Set(route?.segments.map(edge => edge.id));
+  return '<div class="plan-canvas ' + (demo ? 'demo-canvas' : '') + '" style="--plan-ratio:' + (Number(floor.ratio) || 1.667) +
+    '"' + (editor ? ' data-plan-position' : '') + ' aria-label="' + tx(lang, 'floorPlan') + ' · ' + lx(lang, floor.label) + '">' +
+    (floor.image ? '<img class="floor-image" alt="' + tx(lang, 'floorPlan') + '" src="' + esc(floor.image) + '">' : '') +
+    '<svg class="plan-svg" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' + (demo ? demoLayout() : '') +
+    visible.map(edge => line(edge, blocked.has(edge.id) ? 'plan-line blocked' : 'plan-line')).join('') +
+    visible.filter(edge => highlight.has(edge.id)).map(edge => line(edge, 'route-line')).join('') + '</svg>' + crosses +
+    points.map(point => {
+      const endpoint = point.id === from || point.id === to;
+      const labeled = endpoint || editor || (demo && ['restroom', 'exit'].includes(point.id));
+      return '<span class="plan-node ' + (endpoint ? 'endpoint' : '') + '" style="left:' + point.x + '%;top:' + point.y + '%">' +
+        (point.id === from ? '<span>A</span>' : point.id === to ? '<span>B</span>' : '') +
+        (labeled ? '<span class="plan-node-label">' + esc(nodeName(point, lang)) + '</span>' : '') + '</span>';
+    }).join('') + '</div>';
+}
+
+function floorSelect(lang, plan, current) {
+  return '<div class="floor-select" aria-label="' + tx(lang, 'floor') + '">' + plan.floors.map(floor =>
+    '<button class="chip ' + (floor.id === current ? 'selected' : '') + '" data-action="floor" data-value="' + esc(floor.id) +
+    '" aria-pressed="' + (floor.id === current) + '">' + icon('layers', 16) + lx(lang, floor.label) + '</button>').join('') + '</div>';
+}
+
+function planSection(lang, place, detail, profile) {
+  const plan = place.plan;
+  if (!plan?.floors?.length) return '<section class="surface no-plan"><span class="place-icon blue">' + icon('layers', 25) + '</span><div><h2>' +
+    tx(lang, 'noPlan') + '</h2><p>' + tx(lang, 'noPlanText') + '</p></div></section>';
+  const floor = plan.floors.find(item => item.id === detail.floor) || plan.floors[0];
+  const { route, blocked } = routeFor(place, detail, profile);
+  const options = (current, excluded) => plan.nodes.map(node => '<option value="' + esc(node.id) + '"' + selected(current === node.id) +
+    (excluded === node.id ? ' disabled' : '') + '>' + esc(nodeName(node, lang)) +
+    (plan.floors.length > 1 ? ' · ' + lx(lang, plan.floors.find(item => item.id === node.floor)?.label) : '') + '</option>').join('');
+  const prefs = profile && (profile.width || needs.some(key => profile[key])) ?
+    '<div class="tags route-needs">' + (profile.width ? '<span class="tag">≥ ' + profile.width + ' ' + tx(lang, 'centimeters') + '</span>' : '') +
+    featureTags(lang, needs.filter(key => profile[key])) + '</div>' : '';
+  const info = route ? '<div class="route-result" aria-live="polite"><span class="distance-label">' + tx(lang, 'duration') +
+    '</span><strong class="distance">' + new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(route.distance) + ' ' + tx(lang, 'meter') +
+    '</strong><h3>' + tx(lang, 'routeSteps') + '</h3><ol class="steps">' + route.points.map((node, i) => {
+      const transition = i > 0 && node.floor !== route.points[i - 1].floor;
+      return '<li><span><strong>' + esc(nodeName(node, lang)) + '</strong>' +
+        (plan.floors.length > 1 ? '<small>' + (transition ? tx(lang, route.segments[i - 1].kind) + ' · ' : '') +
+          lx(lang, plan.floors.find(item => item.id === node.floor)?.label) + '</small>' : '') + '</span></li>';
+    }).join('') + '</ol></div>' :
+    '<div class="route-result" aria-live="polite"><strong>' + tx(lang, 'noRoute') + '</strong><p>' +
+    tx(lang, 'noRouteText') + ' <a href="#/profile">' + tx(lang, 'profile') + '</a></p></div>';
+  return '<div class="plan-layout" id="route-panel"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
+    tx(lang, 'floorPlan') + '</h2></div>' + floorSelect(lang, plan, floor.id) + '</div>' +
+    planDiagram(lang, plan, floor, { demo: place.demo, route, from: detail.from, to: detail.to, blocked }) +
+    (place.demo ? '<div class="demo-control">' +
+      '<p role="status">' + icon(detail.closed ? 'alert' : 'info', 18) + '<span>' +
+      tx(lang, detail.closed ? route?.segments.some(edge => edge.id === 'side-turn') ? 'newRoute' : 'blockage' : 'demoHint') +
+      '</span></p><button class="button secondary" data-action="toggle-passage">' +
+      tx(lang, detail.closed ? 'demoOpen' : 'demoClose') + '</button></div>' : '') + '</section>' +
+    '<section class="surface route-card"><h2>' + icon('route', 22) + tx(lang, 'route') + '</h2>' +
+    (plan.nodes.length > 1 ? '<div class="route-choices"><label><span>' + tx(lang, 'from') + '</span><select data-route-field="from">' +
+      options(detail.from, detail.to) + '</select></label><label><span>' + tx(lang, 'to') +
+      '</span><select data-route-field="to">' + options(detail.to, detail.from) + '</select></label></div>' + prefs + info :
+      notice(lang, 'noGraph')) + '</section></div>';
+}
+
+function insideSection(lang, place, inside) {
+  if (place.type !== 'building') return '';
+  const loading = inside.loading ? '<p role="status">' + tx(lang, 'loading') + '</p>' : '';
+  return '<section class="surface inner-section" id="inside-panel"><div class="panel-heading"><h2>' + tx(lang, 'inBuilding') +
+    '</h2><span class="source-label">2GIS</span></div><form class="search-form inside-search" data-form="inside"><div class="search-input">' +
+    icon('search', 20) + '<input name="q" value="' + esc(inside.q) + '" aria-label="' + tx(lang, 'orgSearch') + '" placeholder="' +
+    tx(lang, 'orgSearch') + '" maxlength="160"><button class="search-button" aria-label="' + tx(lang, 'search') + '">' + icon('arrow', 18) +
+    '</button></div></form><div class="inside-results">' + loading +
+    (inside.error ? notice(lang, inside.error, 'warning') :
+      inside.items.length ? inside.items.map(item => placeCard(item, lang)).join('') :
+        !inside.loading ? '<p>' + tx(lang, 'empty') + '</p>' : '') +
+    '</div>' + (inside.more ? '<button class="button secondary more-button" data-action="inside-more"' + (inside.loading ? ' disabled' : '') + '>' +
+      tx(lang, 'more') + '</button>' : '') + '</section>';
+}
+
+export function edgeName(place, edge, lang) {
+  const points = place.plan?.nodes || [];
+  return [edge.from, edge.to].map(id => nodeName(points.find(node => id === node.id), lang)).filter(Boolean).join(' → ');
+}
+
+function reportSection(lang, place) {
+  const reportCards = (place.reports || []).map(report => {
+    const edge = place.plan?.edges.find(item => item.id === report.edgeId);
+    const name = edge ? edgeName(place, edge, lang) : report.location || t(lang, 'obstacles');
+    const control = (status, key) => '<button class="button secondary small" type="button" data-action="moderate" data-id="' +
+      esc(report.id) + '" data-value="' + status + '">' + tx(lang, key) + '</button>';
+    return '<article class="report-card">' + (report.photo ? '<a href="' + esc(report.photo) + '" download="accesshub-obstacle.' +
+      (report.photo.startsWith('data:image/png') ? 'png' : report.photo.startsWith('data:image/webp') ? 'webp' : 'jpg') +
+      '"><img src="' + esc(report.photo) + '" alt="' + tx(lang, 'photo') + '" loading="lazy"></a>' : '') + '<div><span class="report-status ' + esc(report.status) +
+      '">' + tx(lang, report.status) + '</span><h3>' + esc(name) + '</h3><p>' + esc(report.description) + '</p>' +
+      (place.canModerate ? '<div class="inline-actions">' +
+        (report.status === 'pending' ? control('active', 'approve') + control('dismissed', 'dismiss') :
+          report.status === 'active' ? control('resolved', 'resolve') : '') + '</div>' : '') + '</div></article>';
+  });
+  return '<section class="surface inner-section" id="obstacles-panel"><div class="panel-heading"><h2>' + icon('flag', 21) +
+    tx(lang, 'obstacles') + '</h2><button class="button secondary" data-action="report">' + icon('plus', 18) + tx(lang, 'report') +
+    '</button></div>' + (reportCards.length ? '<div class="report-list">' + reportCards.join('') + '</div>' :
+      '<p class="muted">' + tx(lang, 'noObstacles') + '</p>') + '</section>';
+}
+
+export function showPlace(state) {
+  const { lang, place, detail, inside, user } = state;
+  const back = place.buildingId && place.buildingId !== place.id
+    ? [placeLink(place.buildingId), 'backToBuilding'] : ['#/map', 'back'];
+  return '<a class="text-back" href="' + back[0] + '">' + icon('back', 19) + tx(lang, back[1]) +
+    '</a><section class="surface place-heading"><span class="place-icon ' + esc(place.color) + '">' + icon(place.icon, 30) +
+    '</span><div class="place-heading-copy"><div class="eyebrow">' + tx(lang, place.category) +
+    (place.demo ? '<span class="demo-label">' + tx(lang, 'demo') + '</span>' : '<span class="source-label">2GIS</span>') + '</div><h1>' +
+    lx(lang, place.title) + '</h1><div class="address">' + (place.address ? icon('pin', 16) + lx(lang, place.address) : '') + '</div>' +
+    (place.description ? '<p>' + lx(lang, place.description) + '</p>' : '') +
+    (place.features.length ? '<div class="tags">' + featureTags(lang, place.features) + '</div>' : '<p class="muted">' + tx(lang, 'noFeatures') + '</p>') +
+    '</div>' + (place.canEdit ? '<a class="button primary" href="' + editLink(place.id) + '">' + icon('edit', 18) +
+      tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') + '</section>' +
+    (place.demo ? notice(lang, 'demoPlaceHint') : place.hasOwner ? notice(lang, 'providerOwner') : '') +
+    planSection(lang, place, detail, user?.needs) + insideSection(lang, place, inside) + reportSection(lang, place);
+}
