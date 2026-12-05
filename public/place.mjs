@@ -43,7 +43,7 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
       const endpoint = point.id === from || point.id === to;
       const labeled = endpoint || point.id === next || editor || (demo && ['restroom', 'exit'].includes(point.id));
       return '<span class="plan-node ' + (endpoint ? 'endpoint' : point.id === next ? 'next-point' : '') + '" style="left:' + point.x + '%;top:' + point.y + '%">' +
-        (point.id === from ? '<span>A</span>' : point.id === to ? '<span>B</span>' : '') +
+        (point.id === to ? '<span>B</span>' : point.id === from ? '<span>A</span>' : '') +
         (labeled ? '<span class="plan-node-label">' + esc(nodeName(point, lang)) + '</span>' : '') + '</span>';
     }).join('') + '</div>';
 }
