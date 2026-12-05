@@ -36,7 +36,8 @@ const paths = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   route: '<circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="7" r="2.5"/><path d="M9 17h7a3 3 0 0 0 0-6H8a2 2 0 1 1 0-4h7"/>',
   flag: '<path d="M5 21V4m0 1c6-4 8 4 14 0v10c-6 4-8-4-14 0"/>',
-  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  camera: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/>'
 };
 export function icon(name, size = 20) {
   return '<svg class="icon" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.building) + '</svg>';
@@ -64,6 +65,30 @@ export async function fileData(file) {
     reader.readAsDataURL(file);
   });
   return encoded;
+}
+
+export async function planPhotoData(file) {
+  const formats = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+  if (!file?.size || file.size > 20_000_000 || (file.type && !formats.includes(file.type))) throw new Error('badPlanPhoto');
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 1440 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const photo = canvas.toDataURL('image/jpeg', .82);
+    if (!photo.startsWith('data:image/jpeg;') || photo.length > Math.ceil(ceiling / 3) * 4 + 23) throw new Error();
+    return photo;
+  } catch {
+    throw new Error('badPlanPhoto');
+  } finally { URL.revokeObjectURL(url); }
 }
 
 export async function api(path, method = 'GET', data) {

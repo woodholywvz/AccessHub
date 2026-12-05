@@ -65,6 +65,7 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
         (action ? ' type="button" data-action="' + action + '" data-value="' + esc(point.id) + '" aria-label="' + esc(nodeName(point, lang)) + '"' +
           (editor?.mode === 'points' ? ' aria-pressed="' + picked + '"' : '') : '') + '>' +
         (point.id === to ? '<span>B</span>' : point.id === from ? '<span>A</span>' : '') +
+        (!editor && point.photo ? '<span class="plan-node-camera" aria-hidden="true">' + icon('camera', 11) + '</span>' : '') +
         (labeled || action ? '<span class="plan-node-label' + (labeled ? '' : ' on-focus') + '">' + esc(nodeName(point, lang)) + '</span>' : '') +
         '</' + tag + '>';
     }).join('') + '</div>';
@@ -76,12 +77,33 @@ function floorSelect(lang, plan, current) {
     '" aria-pressed="' + (floor.id === current) + '">' + icon('layers', 16) + lx(lang, floor.label) + '</button>').join('') + '</div>';
 }
 
+function photoControl(lang, group, item, label, thumbnail = false) {
+  if (!item?.photo) return '';
+  return '<button type="button" class="' + (thumbnail ? 'plan-photo-thumb' : 'button secondary small plan-photo-link') +
+    '" data-action="view-plan-photo" data-photo-group="' + group + '" data-id="' + esc(item.id) + '">' +
+    (thumbnail ? '<img src="' + esc(item.photo) + '" alt="" loading="lazy" decoding="async">' : icon('camera', 16)) +
+    '<span>' + esc(label) + '</span></button>';
+}
+
+function floorPhotos(lang, plan, floor) {
+  const points = plan.nodes.filter(node => node.floor === floor.id);
+  const ids = new Set(points.map(node => node.id));
+  const photos = points.map(node => photoControl(lang, 'nodes', node, nodeName(node, lang), true)).concat(
+    plan.edges.filter(edge => edge.photo && (ids.has(edge.from) || ids.has(edge.to))).map(edge =>
+      photoControl(lang, 'edges', edge, edgeName({ plan }, edge, lang), true)
+    )).filter(Boolean);
+  if (!photos.length) return '';
+  return '<section class="floor-photos"><h3>' + tx(lang, 'floorPhotos') + '</h3><div class="plan-photo-grid">' + photos.join('') + '</div></section>';
+}
+
 function routeGuide(lang, plan, detail, route) {
   const { at, updated, stale } = detail.guide;
   const current = plan.nodes.find(node => node.id === at);
   const next = route?.points[1];
   const segment = route?.segments[0];
   const floor = next && plan.floors.find(item => item.id === next.floor);
+  const photos = photoControl(lang, 'nodes', current, t(lang, 'currentPointPhoto')) +
+    photoControl(lang, 'edges', segment, t(lang, 'passagePhoto')) + photoControl(lang, 'nodes', next, t(lang, 'nextPointPhoto'));
   return '<div class="route-guide">' +
     '<p class="guide-update" role="status">' + (stale ? tx(lang, 'guideStale') : updated ? tx(lang, 'guideUpdated') : '') + '</p>' +
     '<div id="guide-step" tabindex="-1">' +
@@ -90,6 +112,7 @@ function routeGuide(lang, plan, detail, route) {
       (next ? '<p class="guide-next">' + tx(lang, 'nextPoint') + '</p><h3>' + esc(nodeName(next, lang)) + '</h3>' +
         '<p>' + (plan.floors.length > 1 ? lx(lang, floor?.label) + ' · ' : '') +
         tx(lang, segment.kind) + ' · ' + formatDistance(lang, segment.length) + '</p>' : '')) + '</div>' +
+    (photos ? '<div class="plan-photo-actions">' + photos + '</div>' : '') +
     '<div class="guide-actions">' + (next ? '<button class="button primary" data-action="guide-next" data-value="' + esc(next.id) + '">' +
     tx(lang, 'nextReached') + '</button>' : '') +
     '<button class="button secondary" data-action="guide-stop">' + tx(lang, 'finishGuide') + '</button></div></div>';
@@ -119,17 +142,20 @@ function planSection(lang, place, detail, profile) {
     '<details class="route-steps"><summary>' + tx(lang, 'routeSteps') + '</summary><ol class="steps">' + route.points.map((node, i) => {
       const segment = route.segments[i - 1];
       const floor = plan.floors.find(item => item.id === node.floor);
+      const photos = photoControl(lang, 'nodes', node, t(lang, 'pointPhoto')) + photoControl(lang, 'edges', segment, t(lang, 'passagePhoto'));
       return '<li><span><strong>' + esc(nodeName(node, lang)) + '</strong>' +
         (segment || plan.floors.length > 1 ? '<small>' + [
           plan.floors.length > 1 ? lx(lang, floor?.label) : '',
           segment ? tx(lang, segment.kind) + ' · ' + formatDistance(lang, segment.length) : ''
-        ].filter(Boolean).join(' · ') + '</small>' : '') + '</span></li>';
+        ].filter(Boolean).join(' · ') + '</small>' : '') + '</span>' +
+        (photos ? '<div class="plan-photo-actions">' + photos + '</div>' : '') + '</li>';
     }).join('') + '</ol></details></div>' :
     (!ready || (guiding && detail.guide.at === detail.to) ? '' : '<div class="route-result" role="status"><strong>' + tx(lang, 'noRoute') + '</strong><p>' +
       tx(lang, explainNoRoute(plan, from, detail.to, profile, blocked)) + '</p></div>');
   return '<div class="plan-layout' + (guiding ? ' guiding' : '') + '" id="route-panel" tabindex="-1"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
     tx(lang, 'floorPlan') + '</h2></div>' + floorSelect(lang, plan, floor.id) + '</div>' +
     planDiagram(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? route?.points[1]?.id : null, blocked, pickDestination: !guiding }) +
+    floorPhotos(lang, plan, floor) +
     (place.demo ? '<div class="demo-control">' +
       '<p role="status">' + icon(detail.closed ? 'alert' : 'info', 18) + '<span>' +
       tx(lang, detail.closed ? route?.segments.some(edge => edge.id === 'side-turn') ? 'newRoute' : 'blockage' : 'demoHint') +

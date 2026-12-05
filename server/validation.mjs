@@ -79,15 +79,16 @@ export function publication(value) {
     room.x < 0 || room.y < 0 || room.width < 2 || room.height < 2 ||
     room.x + room.width > 100 || room.y + room.height > 100)) fail('badPlan');
   const nodes = plan.nodes.map(node => ({
-    id: identifier(node.id), name: plain(node.name, 100), floor: identifier(node.floor), x: Number(node.x), y: Number(node.y)
+    id: identifier(node?.id), name: plain(node.name, 100), floor: identifier(node.floor), x: Number(node.x), y: Number(node.y),
+    photo: image(node.photo)
   }));
   if (nodes.some(node => !node.name || !floorIds.has(node.floor)
     || [node.x, node.y].some(point => !Number.isFinite(point) || point < 0 || point > 100))) fail('badPlan');
   const nodeIds = unique(nodes);
   const edges = plan.edges.map(edge => ({
-    id: identifier(edge.id), from: identifier(edge.from), to: identifier(edge.to),
+    id: identifier(edge?.id), from: identifier(edge.from), to: identifier(edge.to),
     width: Number(edge.width), length: Number(edge.length), kind: edge.kind,
-    handrails: edge.handrails === true, tactile: edge.tactile === true
+    handrails: edge.handrails === true, tactile: edge.tactile === true, photo: image(edge.photo)
   }));
   unique(edges);
   if (edges.some(edge => edge.from === edge.to || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)

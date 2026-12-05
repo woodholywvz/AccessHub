@@ -22,3 +22,16 @@ test('publishes the room geometry and restores the previous plan on undo', () =>
   undoPlan(draft);
   assert.deepEqual(draft.plan.rooms, []);
 });
+
+test('validates optional photos for individual points and passages', () => {
+  const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7Z8AAAAASUVORK5CYII=';
+  const plan = { ...legacy, nodes: [
+    { id: 'start', floor: 'floor', name: 'Entrance', x: 5, y: 5, photo },
+    { id: 'end', floor: 'floor', name: 'Lobby', x: 15, y: 15 }
+  ], edges: [{ id: 'hall', from: 'start', to: 'end', width: 110, length: 8, kind: 'corridor', photo }] };
+  const result = publication({ plan }).plan;
+  assert.equal(result.nodes[0].photo, photo);
+  assert.equal(result.nodes[1].photo, '');
+  assert.equal(result.edges[0].photo, photo);
+  assert.throws(() => publication({ plan: { ...plan, edges: [{ ...plan.edges[0], photo: 'https://example.test/photo.png' }] } }), { code: 'badImage' });
+});

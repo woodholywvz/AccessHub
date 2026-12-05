@@ -29,7 +29,20 @@ export function undoPlan(draft) {
   const previous = draft.history.pop();
   if (!previous) return;
   Object.assign(draft, previous);
+  draft.pendingImages.clear();
   Object.assign(draft.editor, { focusId: '', from: '', to: '', corner: null });
+}
+
+export function editorPhotoField(lang, group, item) {
+  const attrs = ' data-photo-group="' + group + '" data-id="' + esc(item.id) + '"';
+  const label = tx(lang, group === 'nodes' ? 'pointPhoto' : 'passagePhoto');
+  return '<div class="editor-photo-field" data-editor-photo-field' + attrs + '>' +
+    (item.photo ? '<button type="button" class="plan-photo-preview" data-action="view-plan-photo"' + attrs + ' aria-label="' +
+      tx(lang, 'openPlanPhoto') + '"><img src="' + esc(item.photo) + '" alt=""></button>' : '') +
+    '<label><span>' + label + '</span><input type="file" data-editor-photo' + attrs +
+    ' accept="image/jpeg,image/png,image/webp,image/heic,image/heif"><small>' + tx(lang, 'planPhotoFormats') + '</small></label>' +
+    (item.photo ? '<button type="button" class="button secondary" data-action="editor-remove-photo"' + attrs + '>' +
+      tx(lang, 'removePlanPhoto') + '</button>' : '') + '</div>';
 }
 
 export function roomFromCorners(first, second) {
@@ -77,7 +90,8 @@ function shapeEditor(lang, draft, room) {
       numberField(lang, 'x', 'coordinateX', item.x, 0, 100, room ? '1' : 'any') +
       numberField(lang, 'y', 'coordinateY', item.y, 0, 100, room ? '1' : 'any') +
       (room ? numberField(lang, 'width', 'roomWidth', item.width, 2, 100) + numberField(lang, 'height', 'roomHeight', item.height, 2, 100) : '') +
-      '</div></details>' + errorSlot() + '<div class="guide-actions"><button class="button primary">' + tx(lang, 'applyEditorEdit') + '</button>' +
+      '</div></details>' + (room ? '' : editorPhotoField(lang, 'nodes', item)) + errorSlot() +
+      '<div class="guide-actions"><button class="button primary">' + tx(lang, 'applyEditorEdit') + '</button>' +
       editorButton(lang, 'editor-remove-' + type, 'delete', item.id) + '</div></form>' : '') +
     itemList(items, (entry, language) => esc(nodeName(entry, language)), 'editor-' + type, editor.focusId, lang);
 }
@@ -94,7 +108,8 @@ function passageEditor(lang, draft) {
     nodeSelect(lang, plan, 'to', 'to', editor.to, editor.from) + '</div>') +
     '<label><span>' + tx(lang, 'kind') + '</span><select name="kind" aria-label="' + tx(lang, 'kind') + '">' + typeOptions + '</select></label><div class="field-grid">' +
     numberField(lang, 'width', 'width', current?.width, 20, 1000) + numberField(lang, 'length', 'length', current?.length, 1, 2000, 'any') +
-    '</div>' + checks(lang, current || {}, ['handrails', 'tactile']) + errorSlot() + '<div class="guide-actions">' +
+    '</div>' + checks(lang, current || {}, ['handrails', 'tactile']) + (current ? editorPhotoField(lang, 'edges', current) : '') +
+    errorSlot() + '<div class="guide-actions">' +
     '<button class="button primary"' + (!current && plan.edges.length >= 300 ? ' disabled' : '') + '>' +
     tx(lang, current ? 'applyEditorEdit' : 'addPassage') + '</button>' +
     (current ? editorButton(lang, 'editor-remove-passage', 'delete', current.id) : '') + '</div></form>';

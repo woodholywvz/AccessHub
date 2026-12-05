@@ -1,12 +1,12 @@
 import { demos } from './demo.mjs';
 import { languages, t } from './i18n.mjs';
-import { emptyNeeds, needs } from './routing.mjs';
+import { emptyNeeds, needs, nodeName } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
-import { routeFor, showPlace } from './place.mjs';
-import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, roomFromCorners } from './editor.mjs';
+import { edgeName, routeFor, showPlace } from './place.mjs';
+import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, roomFromCorners, editorPhotoField } from './editor.mjs';
 import { checks, profilePage, modalBody } from './account.mjs';
-import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, selected, notice, placeLink } from './ui.mjs';
+import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink } from './ui.mjs';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -193,6 +193,7 @@ function submitCatalog(q, { area = '', rememberQuery = true } = {}) {
 function openModal(type, options = {}) {
   if (!dialog.open) modalOpener = document.activeElement;
   state.modal = { type, ...options };
+  dialog.toggleAttribute('data-plan-photo-modal', type === 'plan-photo');
   dialog.innerHTML = type === 'route-requirements' ? requirementForm(state.lang) : modalBody(state);
   if (!dialog.open) dialog.showModal();
   if (type === 'about') dialog.querySelector('button').focus();
@@ -548,8 +549,57 @@ function editPlanObject(draft, item, values) {
   Object.assign(item, values);
 }
 
+function photoItem(plan, group, id) {
+  return (group === 'nodes' || group === 'edges') ? plan?.[group]?.find(item => item.id === id) : null;
+}
+
+function refreshEditorPhoto(group, item) {
+  const field = app.querySelector('[data-editor-photo-field][data-photo-group="' + group + '"][data-id="' + CSS.escape(item.id) + '"]');
+  if (field) field.outerHTML = editorPhotoField(state.lang, group, item);
+  const undo = app.querySelector('[data-action="editor-undo"]');
+  if (undo) undo.disabled = false;
+}
+
+async function changeEditorPhoto(input) {
+  const file = input.files[0];
+  const draft = state.draft;
+  if (!file || !draft) return;
+  const { photoGroup: group, id } = input.dataset;
+  const slot = group + '/' + id;
+  const request = {};
+  draft.pendingImages.set(slot, request);
+  try {
+    const photo = await planPhotoData(file);
+    if (state.draft !== draft || draft.pendingImages.get(slot) !== request) return;
+    const item = photoItem(draft.plan, group, id);
+    if (!item) return;
+    checkpoint(draft);
+    item.photo = photo;
+    refreshEditorPhoto(group, item);
+    alertUser('planPhotoReady');
+  } catch (error) {
+    if (state.draft === draft && draft.pendingImages.get(slot) === request) {
+      input.value = '';
+      throw error;
+    }
+  } finally {
+    if (draft.pendingImages.get(slot) === request) draft.pendingImages.delete(slot);
+  }
+}
+
 async function action(name, button) {
   const data = button.dataset;
+  if (name === 'editor-remove-photo' && state.draft) {
+    const { photoGroup: group, id } = data;
+    const item = photoItem(state.draft.plan, group, id);
+    if (!item?.photo) return;
+    state.draft.pendingImages.delete(group + '/' + id);
+    checkpoint(state.draft);
+    delete item.photo;
+    refreshEditorPhoto(group, item);
+    app.querySelector('[data-editor-photo]')?.focus();
+    return;
+  }
   if (name.startsWith('editor-')) return editorAction(name, data.value);
   switch (name) {
     case 'theme':
@@ -583,6 +633,14 @@ async function action(name, button) {
       alertUser('chatGPTLinked');
       break;
     case 'about': openModal('about'); break;
+    case 'view-plan-photo': {
+      const plan = state.view === 'edit' ? state.draft?.plan : state.place?.plan;
+      const item = photoItem(plan, data.photoGroup, data.id);
+      if (!item?.photo) break;
+      const title = data.photoGroup === 'nodes' ? nodeName(item, state.lang) : edgeName({ plan }, item, state.lang);
+      openModal('plan-photo', { photo: item.photo, title });
+      break;
+    }
     case 'issue-claim-code':
       if (state.user?.isAdmin && state.place?.canIssueClaim) openModal(name, { place: state.place });
       break;
@@ -844,6 +902,8 @@ async function change(event) {
       state.draft.floor = state.draft.plan.nodes.find(node => node.id === target.value).floor;
     }
     render();
+  } else if (target.hasAttribute('data-editor-photo')) {
+    await changeEditorPhoto(target);
   } else if (target.id === 'editor-floor-file') {
     const draft = state.draft;
     const floorId = draft.floor;
@@ -1013,6 +1073,9 @@ async function submit(form) {
       await api('place/' + id + '?lang=' + state.lang, 'PUT', {
         plan: draft.plan, revision: draft.revision, features: draft.features, claim: values.claim, description: values.description
       });
+    } catch (error) {
+      if (error.message === 'tooLarge') throw new Error('planPhotoBatchLimit');
+      throw error;
     } finally { layout.inert = false; }
     if (state.draft !== draft) return;
     alertUser('published');
@@ -1030,7 +1093,10 @@ document.addEventListener('submit', async event => {
   const button = event.submitter;
   if (button) button.disabled = true;
   try { await submit(form); }
-  catch (error) { formError(form, error.message); }
+  catch (error) {
+    formError(form, error.message);
+    if (form.dataset.form === 'publication') form.querySelector('.form-error')?.scrollIntoView({ block: 'nearest' });
+  }
   finally {
     delete form.dataset.busy;
     if (button) button.disabled = false;

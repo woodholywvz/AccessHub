@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces } from './catalog.mjs';
-import { fail, plain, preferences, image, publication } from './validation.mjs';
+import { fail, plain, preferences, image, imageBytes, publication } from './validation.mjs';
+import { planImagePath, planImages } from './plan-images.mjs';
 import { grantAdmin } from './admin.mjs';
 import { validInvite } from './claims.mjs';
 import { issueOrganizationCode } from './organization-claims.mjs';
@@ -144,6 +145,7 @@ async function account(req, res, register) {
 
 const findDemo = id => demos.find(demo => demo.id === id);
 const published = id => db.prepare('SELECT * FROM publications WHERE place_id = ?').get(id);
+const photoGroups = ['nodes', 'edges'];
 function reportList(id, user, owner) {
   return db.prepare(`
     SELECT id, edge_id AS edgeId, location, description, status, created, photo <> '' AS hasPhoto
@@ -154,10 +156,15 @@ function reportList(id, user, owner) {
 }
 function localPlace(id, user, includeReports = true) {
   const record = published(id);
+  const data = record ? JSON.parse(record.data) : {};
+  for (const { group, item } of planImages(data.plan, photoGroups)) {
+    if (item.photo) item.photo = planImagePath(id, group, item.id, record.revision);
+  }
   const admin = !!user?.is_admin;
   const owner = admin || !!record && record.owner_id === user?.id;
   return {
-    ...(record ? { ...JSON.parse(record.data), revision: record.revision } : {}),
+    ...data,
+    ...(record ? { revision: record.revision } : {}),
     hasOwner: !!record,
     canEdit: !findDemo(id) && (admin || user?.role === 'organization' && (!record || owner)),
     claimRequired: !!process.env.ORG_PUBLISH_SECRET && !record && !admin,
@@ -190,13 +197,22 @@ function reportPhoto(res, id, reportId, user) {
   res.end(bytes);
 }
 
+function planPhoto(res, place, group, id) {
+  const record = published(place);
+  const data = record && JSON.parse(record.data);
+  const photo = data?.plan[group]?.find(item => item.id === id)?.photo;
+  if (!photo) fail('missingPlace', 404);
+  const { bytes, type } = imageBytes(photo);
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length, 'Cache-Control': 'no-cache' });
+  res.end(bytes);
+}
+
 async function updatePlace(req, res, id, user, lang) {
   requireOrg(user);
   if (findDemo(id)) fail('forbidden', 403);
   const known = await getPlace(id, lang);
   if (!known) fail('missingPlace', 404);
   const input = await body(req);
-  const payload = publication(input);
   db.exec('BEGIN IMMEDIATE');
   try {
     const record = published(id);
@@ -204,6 +220,15 @@ async function updatePlace(req, res, id, user, lang) {
     if (record && !admin && record.owner_id !== user.id) fail('forbidden', 403);
     if (!record && !admin && !validInvite(id, user.email, typeof input.claim === 'string' ? input.claim.trim() : '')) fail('badClaim', 403);
     if ((record?.revision || 0) !== input.revision) fail('editConflict', 409);
+    if (record) {
+      const previous = JSON.parse(record.data).plan;
+      const oldPhotos = new Map(Array.from(planImages(previous, photoGroups), ({ slot, item }) => [slot, item.photo]));
+      for (const { group, slot, item } of planImages(input.plan, photoGroups)) {
+        const old = oldPhotos.get(slot);
+        if (old && item.photo === planImagePath(id, group, item.id, record.revision)) item.photo = old;
+      }
+    }
+    const payload = publication(input);
     db.prepare(`INSERT INTO publications (place_id, owner_id, data) VALUES (?, ?, ?)
       ON CONFLICT(place_id) DO UPDATE SET data = excluded.data, revision = revision + 1`)
       .run(id, user.id, JSON.stringify(payload));
@@ -306,6 +331,8 @@ async function api(req, res, url) {
     });
     return json(res, { items, more: search.more });
   }
+  const planImage = /^\/api\/place\/(\d{4,22})\/(nodes|edges)\/([\w-]{1,64})\/photo$/.exec(path);
+  if (method === 'GET' && planImage) return planPhoto(res, ...planImage.slice(1));
   const match = /^\/api\/place\/([\w-]+)(?:\/(reports)(?:\/([\w-]+)(\/photo)?)?)?$/.exec(path);
   if (!match) fail('missingPlace', 404);
   const [, id, area, reportId, photo] = match;

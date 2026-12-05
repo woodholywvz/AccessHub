@@ -124,6 +124,8 @@ export function modalBody(state) {
   const content = modal.type === 'about'
     ? '<h2 id="modal-title">' + tx(lang, 'about') + '</h2><p>' + tx(lang, 'aboutText') + '</p>'
     : modal.type === 'report' ? report(state)
-      : modal.type === 'issue-claim-code' ? organizationCode(state) : auth(state);
+      : modal.type === 'issue-claim-code' ? organizationCode(state)
+        : modal.type === 'plan-photo' ? '<h2 id="modal-title">' + esc(modal.title) + '</h2><img class="plan-photo-full" src="' +
+          esc(modal.photo) + '" alt="' + esc(modal.title) + '">' : auth(state);
   return close + content;
 }

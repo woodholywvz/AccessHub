@@ -5,6 +5,7 @@ import { areaPoint, catalogId, getPlace, searchPlaces } from '../server/catalog.
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
 import { grantAdmin } from '../server/admin.mjs';
 import { issueOrganizationCode, verifyOrganizationCode } from '../server/organization-claims.mjs';
+import { planImageFields, planImagePath, planImages } from '../server/plan-images.mjs';
 import { authenticate, authInfo, passwordAccount, registerChatGPT, addAccountPassword, linkChatGPT, logOut } from './authentication.mjs';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -90,16 +91,13 @@ async function writeProfile(request, env, user) {
   return json({ user: { ...user, name, needs: prefs } });
 }
 
-function floorImagePath(place, floor, revision) {
-  return '/api/place/' + place + '/floors/' + floor + '/image?v=' + revision;
-}
-
 function exposePlan(record) {
   const data = JSON.parse(record.data);
-  const floors = data.plan.floors.map(({ object, ...floor }) => ({
-    ...floor, image: object ? floorImagePath(record.place_id, floor.id, record.revision) : ''
-  }));
-  return { ...data, plan: { ...data.plan, floors }, revision: record.revision };
+  for (const { group, field, item } of planImages(data.plan)) {
+    item[field] = item.object ? planImagePath(record.place_id, group, item.id, record.revision) : '';
+    delete item.object;
+  }
+  return { ...data, revision: record.revision };
 }
 
 function reportPhotoPath(place, id) {
@@ -190,31 +188,30 @@ async function savePublication(request, env, context, id, lang, user) {
   if (!previous && !isAdmin(user) && !verifyOrganizationCode(env.ORG_PUBLISH_SECRET, id, user.email, input.claim)) fail('badClaim', 403);
   if ((previous?.revision || 0) !== input.revision) fail('editConflict', 409);
 
-  const oldFloors = new Map((previous ? JSON.parse(previous.data).plan.floors : []).map(floor => [floor.id, floor]));
+  const previousPlan = previous ? JSON.parse(previous.data).plan : null;
+  const oldObjects = new Map(Array.from(planImages(previousPlan), ({ slot, item }) => [slot, item.object]));
   const retained = new Map();
-  if (Array.isArray(input.plan?.floors)) {
-    for (const floor of input.plan.floors) {
-      const old = oldFloors.get(floor.id);
-      if (old?.object && floor.image === floorImagePath(id, floor.id, previous.revision)) {
-        retained.set(floor.id, old.object);
-        floor.image = '';
-      }
+  for (const { group, field, slot, item } of planImages(input.plan)) {
+    const old = oldObjects.get(slot);
+    if (old && item[field] === planImagePath(id, group, item.id, previous.revision)) {
+      retained.set(slot, old);
+      item[field] = '';
     }
   }
   const data = publication(input);
   const uploaded = [];
   let writeAttempted = false;
   try {
-    for (const floor of data.plan.floors) {
-      const { image } = floor;
-      let object = retained.get(floor.id) || '';
+    for (const { field, slot, item } of planImages(data.plan)) {
+      const image = item[field];
+      let object = retained.get(slot) || '';
       if (image) {
         object = 'plans/' + id + '/' + crypto.randomUUID();
         await storeImage(env, object, image);
         uploaded.push(object);
       }
-      delete floor.image;
-      floor.object = object;
+      delete item[field];
+      if (object) item.object = object;
     }
 
     const payload = JSON.stringify(data);
@@ -232,7 +229,7 @@ async function savePublication(request, env, context, id, lang, user) {
     throw error;
   }
 
-  const obsolete = [...oldFloors.values()].filter(floor => floor.object && !retained.has(floor.id)).map(floor => floor.object);
+  const obsolete = [...oldObjects].filter(([slot, object]) => object && !retained.has(slot)).map(([, object]) => object);
   if (obsolete.length) context.waitUntil(env.BUCKET.delete(obsolete).catch(() => {}));
   return json({ place: await placeData(known, env, user, false) });
 }
@@ -320,10 +317,10 @@ async function api(request, env, context, url) {
   const segments = path.split('/');
   const [,, area, id, group, object, operation] = segments;
   if (area !== 'place' || !catalogId(id) && !demoPlace(id)) fail('missingPlace', 404);
-  if (group === 'floors' && object && operation === 'image' && segments.length === 7 && method === 'GET') {
+  if (Object.hasOwn(planImageFields, group) && object && operation === planImageFields[group] && segments.length === 7 && method === 'GET') {
     const record = await getPublication(env, id);
-    const floor = record && JSON.parse(record.data).plan.floors.find(item => item.id === object);
-    return serveImage(env, floor?.object, 'no-cache');
+    const item = record && JSON.parse(record.data).plan[group]?.find(entry => entry.id === object);
+    return serveImage(env, item?.object, 'no-cache');
   }
   if (group === 'reports' && segments.length <= 7) {
     if (operation === 'photo' && object && method === 'GET') {
