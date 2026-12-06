@@ -1,11 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { publication } from '../server/validation.mjs';
-import { checkpoint, draftFor, selectedPointPhoto, undoPlan } from '../public/editor.mjs';
+import { checkpoint, draftFor, elevatorSegments, elevatorStops, selectedPointPhoto, undoPlan } from '../public/editor.mjs';
 import { planDiagram, planPointPhotoMarker } from '../public/place.mjs';
 import { demoAccess } from '../server/demo-access.mjs';
 
 const legacy = { floors: [{ id: 'floor', label: 'Floor one' }], nodes: [], edges: [] };
+
+test('publishes named lift stops and keeps their link IDs when settings change', () => {
+  const floors = ['one', 'two', 'three'].map(id => ({ id, label: id }));
+  const nodes = floors.map(floor => ({ id: 'lift-' + floor.id, floor: floor.id, name: 'Lift doors', x: 50, y: 50 }));
+  const settings = { kind: 'elevator', elevatorId: 'east-lift', elevatorName: 'East lift', width: 110, length: 4 };
+  const stops = nodes.map(node => node.id);
+  const edges = elevatorSegments(stops, [], settings);
+  const saved = publication({ plan: { floors, nodes, edges } }).plan;
+  assert.deepEqual([...elevatorStops(saved, saved.edges).values()], stops);
+  const edited = elevatorSegments(stops, saved.edges, { ...settings, width: 115 });
+  assert.deepEqual(edited.map(edge => edge.id), saved.edges.map(edge => edge.id));
+  assert.throws(() => publication({ plan: { floors, nodes, edges: [edges[0], { ...edges[1], width: 105 }] } }), /badPlan/);
+});
 
 test('keeps floor plans saved before rooms were added editable', () => {
   assert.deepEqual(publication({ plan: legacy }).plan.rooms, []);

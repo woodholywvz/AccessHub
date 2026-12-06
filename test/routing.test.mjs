@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { demoPlan } from '../public/demo.mjs';
-import { explainNoRoute, findRoute } from '../public/routing.mjs';
+import { demoPlan, demos } from '../public/demo.mjs';
+import { explainNoRoute, findRoute, routeLegs } from '../public/routing.mjs';
 import { routeFor } from '../public/place.mjs';
 
 test('reroutes around a confirmed obstruction and restores the shortest path when it clears', () => {
@@ -57,4 +57,17 @@ test('can require a lift between floors without excluding ordinary corridors on 
   assert.equal(findRoute(plan, 'start', 'finish').distance, 22);
   assert.equal(findRoute(plan, 'start', 'finish', { elevator: true }).distance, 26);
   assert.equal(findRoute(plan, 'start', 'finish', { elevator: true }, new Set(['lift'])), null);
+});
+
+test('one ride skips intermediate stops and a confirmed outage closes every leg of that lift', () => {
+  const plan = demos[0].plan;
+  const profile = { elevator: true, width: 100 };
+  const route = findRoute(plan, 'entry', 'event-room', profile);
+  const rides = routeLegs(route).filter(leg => leg.edge.kind === 'elevator');
+  assert.deepEqual(rides.map(leg => [leg.from.floor, leg.to.floor]), [['f1', 'f3']]);
+  const blocked = new Set(['lift-main-12']);
+  const alternative = findRoute(plan, 'entry', 'event-room', profile, blocked);
+  assert.ok(alternative.segments.some(edge => edge.elevatorId === 'lift-side'));
+  assert.equal(findRoute(plan, 'main-lift-2', 'event-room', profile, blocked), null);
+  assert.equal(findRoute(plan, 'entry', 'event-room', { ...profile, width: 105 }, blocked), null);
 });

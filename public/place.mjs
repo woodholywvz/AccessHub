@@ -1,4 +1,4 @@
-import { emptyNeeds, explainNoRoute, findRoute, hasNeeds, needs, nodeName } from './routing.mjs';
+import { blockedByElevators, emptyNeeds, explainNoRoute, findRoute, hasNeeds, needs, nodeName, routeLegs } from './routing.mjs';
 import { t } from './i18n.mjs';
 import { esc, tx, lx, icon, iconButton, selected, placeLink, editLink, featureTags, notice } from './ui.mjs';
 import { placeCard } from './discover.mjs';
@@ -7,8 +7,10 @@ import { contourBounds, pathMidpoint, roomContour, svgPlanPoints } from './plan-
 export function routeFor(place, detail, profile = emptyNeeds) {
   const blocked = new Set(place.reports?.filter(report => report.status === 'active' && report.edgeId).map(report => report.edgeId));
   if (detail.closed) blocked.add('main-hall');
+  if (detail.liftClosed && place.demo) blocked.add('lift-main-12');
   const from = detail.guide?.at || detail.from;
-  return { blocked, route: place.plan ? findRoute(place.plan, from, detail.to, profile, blocked) : null };
+  return { blocked: place.plan ? blockedByElevators(place.plan, blocked) : blocked,
+    route: place.plan ? findRoute(place.plan, from, detail.to, profile, blocked) : null };
 }
 
 const shape = (x, y, w, h, kind = '') => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="12" class="room ' + kind + '"/>';
@@ -31,6 +33,11 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
   const points = plan.nodes.filter(node => node.floor === floor.id);
   const nodes = new Map(points.map(point => [point.id, point]));
   const visible = plan.edges.filter(edge => nodes.has(edge.from) && nodes.has(edge.to));
+  const elevators = new Map(points.map(point => [point.id, []]));
+  for (const edge of plan.edges.filter(edge => edge.kind === 'elevator')) {
+    elevators.get(edge.from)?.push(edge);
+    elevators.get(edge.to)?.push(edge);
+  }
   const geometry = editor?.geometry;
   const trace = edge => [nodes.get(edge.from), ...(geometry?.kind === 'passage' && geometry.id === edge.id ? geometry.points : edge.waypoints || []),
     nodes.get(edge.to)];
@@ -73,7 +80,7 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
     ' aria-label="' + tx(lang, 'floorPlan') + ' · ' + lx(lang, floor.label) + '">' +
     (floor.image ? '<img class="floor-image" alt="' + tx(lang, 'floorPlan') + '" draggable="false" src="' + esc(floor.image) + '">' : '') +
     '<svg class="plan-svg demo-layout" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' +
-    (demo ? demoLayout() : '') + roomSurfaces + '</svg>' + rooms +
+    (demo && floor.id === plan.floors[0].id ? demoLayout() : '') + roomSurfaces + '</svg>' + rooms +
     '<svg class="plan-svg" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">' +
     visible.map(edge => line(edge, blocked.has(edge.id) ? 'plan-line blocked' : 'plan-line')).join('') +
     visible.filter(edge => highlight.has(edge.id) || (editor?.mode === 'passages' && editor.focusId === edge.id))
@@ -82,16 +89,23 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
     contourDraft + '</svg>' + crosses + handles +
     points.map(point => {
       const endpoint = point.id === from || point.id === to;
-      const labeled = endpoint || point.id === next || editor || (demo && ['restroom', 'exit'].includes(point.id));
-      const action = editor ? (editor.mode !== 'rooms' && !geometry ? 'editor-point' : '') : pickDestination && point.id !== from ? 'plan-destination' : '';
+      const lifts = elevators.get(point.id);
+      const names = lifts.map(edge => nodeName({ name: edge.elevatorName }, lang) || t(lang, 'elevator'));
+      const unavailable = lifts.length && lifts.every(edge => blocked.has(edge.id));
+      const liftId = editor?.mode === 'elevators' && (lifts.find(edge => edge.elevatorId === editor.focusId) || lifts.find(edge => edge.elevatorId))?.elevatorId;
+      const label = [...new Set([nodeName(point, lang), ...names, unavailable ? t(lang, 'liftUnavailable') : ''].filter(Boolean))].join(' · ');
+      const labeled = endpoint || point.id === next || editor || lifts.length || (demo && ['restroom', 'exit'].includes(point.id));
+      const action = editor ? (liftId ? 'editor-elevator' : ['points', 'passages', 'check'].includes(editor.mode) && !geometry ? 'editor-point' : '') :
+        pickDestination && point.id !== from ? 'plan-destination' : '';
       const tag = action ? 'button' : 'span';
       const picked = editor?.mode === 'points' && point.id === editor.focusId;
       return '<' + tag + ' class="plan-node ' + (endpoint ? 'endpoint' : point.id === next ? 'next-point' : '') +
-        (picked ? ' is-selected' : '') + '" style="left:' + point.x + '%;top:' + point.y + '%"' +
-        (action ? ' type="button" data-action="' + action + '" data-value="' + esc(point.id) + '" aria-label="' + esc(nodeName(point, lang)) + '"' +
+        (picked || liftId && liftId === editor.focusId ? ' is-selected' : '') + (lifts.length ? ' plan-lift' : '') + (unavailable ? ' lift-unavailable' : '') +
+        '" style="left:' + point.x + '%;top:' + point.y + '%"' +
+        (action ? ' type="button" data-action="' + action + '" data-value="' + esc(liftId || point.id) + '" aria-label="' + esc(label) + '"' +
           (editor?.mode === 'points' ? ' aria-pressed="' + picked + '"' : '') : '') + '>' +
-        (point.id === to ? '<span>B</span>' : point.id === from ? '<span>A</span>' : '') +
-        (labeled || action ? '<span class="plan-node-label' + (labeled ? '' : ' on-focus') + '">' + esc(nodeName(point, lang)) + '</span>' : '') +
+        (point.id === to ? '<span>B</span>' : point.id === from ? '<span>A</span>' : lifts.length ? icon('elevator', 17) : '') +
+        (labeled || action ? '<span class="plan-node-label' + (labeled ? '' : ' on-focus') + '">' + esc(label) + '</span>' : '') +
         '</' + tag + '>' + (!editor || editor.mode === 'points' ? planPointPhotoMarker(lang, point) : '');
     }).join('') + '</div>';
 }
@@ -136,9 +150,10 @@ function floorPhotos(lang, plan, floor) {
 function routeGuide(lang, plan, detail, route) {
   const { at, updated, stale } = detail.guide;
   const current = plan.nodes.find(node => node.id === at);
-  const next = route?.points[1];
-  const segment = route?.segments[0];
-  const floor = next && plan.floors.find(item => item.id === next.floor);
+  const leg = routeLegs(route)[0];
+  const next = leg?.to;
+  const segment = leg?.edge;
+  const riding = segment?.kind === 'elevator' && current?.floor !== next.floor;
   const photos = photoControl(lang, 'nodes', current, t(lang, 'currentPointPhoto')) +
     photoControl(lang, 'edges', segment, t(lang, 'passagePhoto')) + photoControl(lang, 'nodes', next, t(lang, 'nextPointPhoto'));
   return '<div class="route-guide">' +
@@ -146,16 +161,24 @@ function routeGuide(lang, plan, detail, route) {
     '<div id="guide-step" tabindex="-1">' +
     (at === detail.to ? '<p>' + tx(lang, 'routeArrived') + '</p><h3>' + esc(nodeName(current, lang)) + '</h3>' :
       '<p>' + tx(lang, 'currentPoint') + ' · ' + esc(nodeName(current, lang)) + '</p>' +
-      (next ? '<p class="guide-next">' + tx(lang, 'nextPoint') + '</p><h3>' + esc(nodeName(next, lang)) + '</h3>' +
-        '<p>' + (plan.floors.length > 1 ? lx(lang, floor?.label) + ' · ' : '') +
-        tx(lang, segment.kind) + ' · ' + formatDistance(lang, segment.length) + '</p>' : '')) + '</div>' +
+      (next ? '<p class="guide-next">' + tx(lang, 'nextPoint') + '</p><h3>' +
+        (riding ? icon('elevator', 20) + ' ' + legDescription(lang, plan, leg) : esc(nodeName(next, lang))) + '</h3>' +
+        '<p>' + (riding ? esc(nodeName(next, lang)) : legDescription(lang, plan, leg)) + '</p>' : '')) + '</div>' +
     (photos ? '<div class="plan-photo-actions">' + photos + '</div>' : '') +
     '<div class="guide-actions">' + (next ? '<button class="button primary" data-action="guide-next" data-value="' + esc(next.id) + '">' +
-    tx(lang, 'nextReached') + '</button>' : '') +
+    tx(lang, riding ? 'liftReached' : 'nextReached') + '</button>' : '') +
     '<button class="button secondary" data-action="guide-stop">' + tx(lang, 'finishGuide') + '</button></div></div>';
 }
 
 const formatDistance = (lang, length) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(length) + ' ' + tx(lang, 'meter');
+
+function legDescription(lang, plan, { from, to, edge, length }) {
+  const floor = id => lx(lang, plan.floors.find(item => item.id === id)?.label);
+  if (edge.kind === 'elevator' && from.floor !== to.floor) {
+    return esc(nodeName({ name: edge.elevatorName }, lang) || t(lang, 'elevator')) + ' · ' + floor(from.floor) + ' → ' + floor(to.floor);
+  }
+  return [plan.floors.length > 1 ? floor(to.floor) : '', tx(lang, edge.kind), formatDistance(lang, length)].filter(Boolean).join(' · ');
+}
 
 function planSection(lang, place, detail, profile, views) {
   const plan = place.plan;
@@ -172,33 +195,33 @@ function planSection(lang, place, detail, profile, views) {
   const guiding = !!detail.guide;
   const from = detail.guide?.at || detail.from;
   const ready = !!(from && detail.to);
+  const legs = routeLegs(route);
   const info = route ? '<div class="route-result"><span class="distance-label">' + tx(lang, guiding ? 'remainingDistance' : 'duration') +
     '</span><strong class="distance">' + formatDistance(lang, route.distance) +
     '</strong><p>' + tx(lang, 'narrowestPassage') + ' · ' + Math.min(...route.segments.map(segment => segment.width)) +
     ' ' + tx(lang, 'centimeters') + '</p>' +
-    '<details class="route-steps"><summary>' + tx(lang, 'routeSteps') + '</summary><ol class="steps">' + route.points.map((node, i) => {
-      const segment = route.segments[i - 1];
-      const floor = plan.floors.find(item => item.id === node.floor);
-      const photos = photoControl(lang, 'nodes', node, t(lang, 'pointPhoto')) + photoControl(lang, 'edges', segment, t(lang, 'passagePhoto'));
+    '<details class="route-steps"><summary>' + tx(lang, 'routeSteps') + '</summary><ol class="steps">' + [{ to: route.points[0] }, ...legs].map(leg => {
+      const node = leg.to;
+      const description = leg.edge ? legDescription(lang, plan, leg) : plan.floors.length > 1 ? lx(lang, plan.floors.find(item => item.id === node.floor)?.label) : '';
+      const photos = photoControl(lang, 'nodes', node, t(lang, 'pointPhoto')) + photoControl(lang, 'edges', leg.edge, t(lang, 'passagePhoto'));
       return '<li><span><strong>' + esc(nodeName(node, lang)) + '</strong>' +
-        (segment || plan.floors.length > 1 ? '<small>' + [
-          plan.floors.length > 1 ? lx(lang, floor?.label) : '',
-          segment ? tx(lang, segment.kind) + ' · ' + formatDistance(lang, segment.length) : ''
-        ].filter(Boolean).join(' · ') + '</small>' : '') + '</span>' +
+        (description ? '<small>' + description + '</small>' : '') + '</span>' +
         (photos ? '<div class="plan-photo-actions">' + photos + '</div>' : '') + '</li>';
     }).join('') + '</ol></details></div>' :
     (!ready || (guiding && detail.guide.at === detail.to) ? '' : '<div class="route-result" role="status"><strong>' + tx(lang, 'noRoute') + '</strong><p>' +
       tx(lang, explainNoRoute(plan, from, detail.to, profile, blocked)) + '</p></div>');
   return '<div class="plan-layout' + (guiding ? ' guiding' : '') + '" id="route-panel" tabindex="-1"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
     tx(lang, 'floorPlan') + '</h2></div>' + floorSelect(lang, plan, floor.id) + '</div>' +
-    planViewer(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? route?.points[1]?.id : null,
+    planViewer(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? legs[0]?.to.id : null,
       blocked, pickDestination: !guiding }, views, 'place/' + place.id) +
     floorPhotos(lang, plan, floor) +
     (place.demo ? '<div class="demo-control">' +
       '<p role="status">' + icon(detail.closed ? 'alert' : 'info', 18) + '<span>' +
       tx(lang, detail.closed ? route?.segments.some(edge => edge.id === 'side-turn') ? 'newRoute' : 'blockage' : 'demoHint') +
-      '</span></p><button class="button secondary" data-action="toggle-passage">' +
-      tx(lang, detail.closed ? 'demoOpen' : 'demoClose') + '</button></div>' : '') + '</section>' +
+      '</span></p><div class="guide-actions"><button class="button secondary" data-action="toggle-passage">' +
+      tx(lang, detail.closed ? 'demoOpen' : 'demoClose') + '</button>' +
+      (place.id === 'demo-library' ? '<button class="button secondary" data-action="toggle-lift">' +
+        tx(lang, detail.liftClosed ? 'demoLiftOpen' : 'demoLiftClose') + '</button>' : '') + '</div></div>' : '') + '</section>' +
     '<section class="surface route-card"><h2>' + icon('route', 22) + tx(lang, 'route') + '</h2>' +
     (guiding ? routeGuide(lang, plan, detail, route) + info :
       plan.nodes.length > 1 ? (detail.linkMissing ? notice(lang, 'linkedRouteMissing', 'warning') : '') +
@@ -229,6 +252,14 @@ function insideSection(lang, place, inside) {
 
 export function edgeName(place, edge, lang) {
   const points = place.plan?.nodes || [];
+  const liftName = nodeName({ name: edge.elevatorName }, lang);
+  if (liftName) {
+    const floorName = id => {
+      const node = points.find(item => item.id === id);
+      return nodeName({ name: place.plan.floors.find(floor => floor.id === node?.floor)?.label }, lang);
+    };
+    return liftName + ' · ' + [floorName(edge.from), floorName(edge.to)].filter(Boolean).join(' → ');
+  }
   return [edge.from, edge.to].map(id => nodeName(points.find(node => id === node.id), lang)).filter(Boolean).join(' → ');
 }
 

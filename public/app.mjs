@@ -1,10 +1,10 @@
 import { demos } from './demo.mjs';
 import { languages, t } from './i18n.mjs';
-import { emptyNeeds, needs, nodeName } from './routing.mjs';
+import { emptyNeeds, needs, nodeName, routeLegs } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
 import { edgeName, planPointPhotoMarker, routeFor, showPlace } from './place.mjs';
-import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, editorPhotoField, selectedPointPhoto } from './editor.mjs';
+import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, editorPhotoField, selectedPointPhoto, elevatorSegments, elevatorStops } from './editor.mjs';
 import { contourBounds, maxPlanVertices, roomContour, svgPlanPoints, validRoomContour } from './plan-geometry.mjs';
 import { checks, profilePage, modalBody } from './account.mjs';
 import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink, setDemoRequestView } from './ui.mjs';
@@ -159,7 +159,7 @@ function render({ refocus = true } = {}) {
   const view = viewport && state.planViews.get(viewport.dataset.planView);
   if (view) viewport.scrollTo(view.left || 0, view.top || 0);
   cityMap.connect({
-    city: state.city, lang, key: state.mapKey, checked: state.booted, query: state.query, area: state.area,
+    city: state.city, lang, key: state.mapKey, checked: state.booted, query: state.query, area: state.area, filter: state.filter,
     selection: state.mapSelection, places: discoveryPlaces(state), onSelection: selectOnMap
   });
   const results = app.querySelector('.catalog-results');
@@ -267,7 +267,7 @@ function syncDetail(place, previous = {}) {
     ? previous.floor : nodes.find(node => node.id === from)?.floor || place.plan?.floors[0]?.id;
   const linkMissing = previous.linkMissing || !!previous.shared && (previous.from !== from || previous.to !== to);
   const guide = previous.to === to && same(previous.guide?.at) ? previous.guide : null;
-  return { from, to, floor, closed: previous.closed ?? false, guide, requirements: previous.requirements, linkMissing };
+  return { from, to, floor, closed: previous.closed ?? false, liftClosed: previous.liftClosed ?? false, guide, requirements: previous.requirements, linkMissing };
 }
 
 async function loadPlace({ reset = false } = {}) {
@@ -449,8 +449,18 @@ async function sharePlace(hash, label) {
 
 function removeNodes(ids) {
   const plan = state.draft.plan;
+  const removed = plan.edges.filter(edge => ids.has(edge.from) || ids.has(edge.to));
+  const lifts = new Set(removed.map(edge => edge.elevatorId).filter(Boolean));
+  const previous = plan.edges;
   plan.nodes = plan.nodes.filter(node => !ids.has(node.id));
-  plan.edges = plan.edges.filter(edge => !ids.has(edge.from) && !ids.has(edge.to));
+  plan.edges = previous.filter(edge => !lifts.has(edge.elevatorId) && !ids.has(edge.from) && !ids.has(edge.to));
+  for (const elevatorId of lifts) {
+    const edges = previous.filter(edge => edge.elevatorId === elevatorId);
+    const { elevatorName, width, length, kind, handrails, tactile } = edges[0];
+    const stops = elevatorStops(plan, edges);
+    const ordered = plan.floors.map(floor => stops.get(floor.id)).filter(Boolean);
+    plan.edges.push(...elevatorSegments(ordered, edges, { elevatorId, elevatorName, width, length, kind, handrails, tactile }));
+  }
 }
 
 function editorFocus(id) {
@@ -504,11 +514,18 @@ function editorAction(name, value) {
       break;
     case 'editor-room':
     case 'editor-passage':
+    case 'editor-elevator':
       editor.focusId = value;
       editor.geometry = null;
       break;
     case 'editor-new-passage':
+    case 'editor-new-elevator':
       Object.assign(editor, { focusId: '', from: '', to: '', geometry: null });
+      break;
+    case 'editor-remove-elevator':
+      checkpoint(draft);
+      plan.edges = plan.edges.filter(edge => edge.elevatorId !== value);
+      editor.focusId = '';
       break;
     case 'editor-add-point': {
       const offset = plan.nodes.filter(node => node.floor === floor.id).length % 5;
@@ -607,6 +624,23 @@ function applyEditorProperties(form) {
   const data = new FormData(form);
   const values = Object.fromEntries(data);
   const kind = form.dataset.form;
+  if (kind === 'editor-elevator') {
+    const stops = plan.floors.map(floor => values['stop-' + floor.id]).filter(Boolean);
+    if (stops.length < 2) throw new Error('liftTwoStops');
+    const elevatorName = values.name.trim();
+    if (!elevatorName) throw new Error('badPlan');
+    const elevatorId = editor.focusId || newId();
+    const previous = plan.edges.filter(edge => edge.elevatorId === elevatorId);
+    const segments = elevatorSegments(stops, previous, { elevatorId, elevatorName, width: Number(values.width), length: Number(values.length),
+      kind: 'elevator', handrails: data.has('handrails'), tactile: data.has('tactile') });
+    if (plan.edges.length - previous.length + segments.length > 300) throw new Error('badPlan');
+    if (previous.length === segments.length && segments.every((edge, index) =>
+      Object.entries(edge).every(([key, value]) => (previous[index][key] ?? '') === value))) return;
+    checkpoint(draft);
+    plan.edges = plan.edges.filter(edge => edge.elevatorId !== elevatorId).concat(segments);
+    editor.focusId = elevatorId;
+    return;
+  }
   if (kind === 'editor-passage') {
     const edge = plan.edges.find(item => item.id === editor.focusId);
     const changes = { kind: values.kind, width: Number(values.width), length: Number(values.length),
@@ -841,7 +875,7 @@ async function action(name, button) {
       break;
     }
     case 'guide-next': {
-      const next = state.detail.guide && activeRoute()?.points[1];
+      const next = state.detail.guide && routeLegs(activeRoute())[0]?.to;
       if (!next || next.id !== data.value) break;
       state.detail.guide.at = next.id;
       state.detail.guide.updated = false;
@@ -875,6 +909,10 @@ async function action(name, button) {
     }
     case 'toggle-passage':
       updateGuide(() => { state.detail.closed = !state.detail.closed; });
+      render();
+      break;
+    case 'toggle-lift':
+      updateGuide(() => { state.detail.liftClosed = !state.detail.liftClosed; });
       render();
       break;
     case 'report':
@@ -1021,7 +1059,8 @@ async function change(event) {
     label.querySelector('input').required = !target.value;
   } else if (target.id === 'editor-floor') {
     state.draft.floor = target.value;
-    Object.assign(state.draft.editor, { focusId: '', geometry: null });
+    state.draft.editor.geometry = null;
+    if (state.draft.editor.mode !== 'elevators') state.draft.editor.focusId = '';
     render();
   } else if (target.id === 'editor-floor-label') {
     target.value = app.querySelector('#editor-floor').selectedOptions[0].textContent;
@@ -1130,11 +1169,11 @@ async function submit(form) {
     alertUser('saved');
     return;
   }
-  if (['editor-point', 'editor-room', 'editor-passage'].includes(kind)) {
+  if (['editor-point', 'editor-room', 'editor-passage', 'editor-elevator'].includes(kind)) {
     applyEditorProperties(form);
     render();
     if (kind === 'editor-passage') app.querySelector('[data-form="editor-passage"] select')?.focus();
-    else editorFocus('editor-object-name');
+    else editorFocus(kind === 'editor-elevator' ? 'editor-lift-name' : 'editor-object-name');
     return;
   }
   if (kind === 'account-password') {

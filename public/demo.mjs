@@ -38,6 +38,30 @@ export const demoPlan = {
   ]
 };
 
+const lift = (id, floor, x, y, label) => ({ id, floor, x, y, name: label });
+const mainLift = names('Основной лифт', 'Негізгі лифт', 'Main elevator');
+const sideLift = names('Боковой лифт', 'Бүйірдегі лифт', 'Side elevator');
+const libraryPlan = {
+  floors: [...demoPlan.floors,
+    { id: 'f2', label: names('2 этаж', '2-қабат', 'Floor 2') },
+    { id: 'f3', label: names('3 этаж', '3-қабат', 'Floor 3') }],
+  rooms: [...demoPlan.rooms,
+    { id: 'study', floor: 'f2', x: 13, y: 15, width: 56, height: 35, name: names('Учебный зал', 'Сабақ залы', 'Study room') },
+    { id: 'events', floor: 'f3', x: 24, y: 14, width: 52, height: 34, name: names('Зал мероприятий', 'Іс-шаралар залы', 'Events room') }],
+  nodes: [...demoPlan.nodes,
+    lift('main-lift-1', 'f1', 53, 57, mainLift), lift('main-lift-2', 'f2', 53, 57, mainLift), lift('main-lift-3', 'f3', 53, 57, mainLift),
+    lift('side-lift-1', 'f1', 78, 57, sideLift), lift('side-lift-3', 'f3', 78, 57, sideLift),
+    { id: 'event-room', floor: 'f3', x: 50, y: 43, name: names('Зал мероприятий', 'Іс-шаралар залы', 'Events room') }],
+  edges: [...demoPlan.edges,
+    edge('lobby-to-main-lift', 'hall', 'main-lift-1', 130, 9),
+    edge('side-to-side-lift', 'side', 'side-lift-1', 125, 11),
+    edge('lift-main-12', 'main-lift-1', 'main-lift-2', 110, 4, { kind: 'elevator', elevatorId: 'lift-main', elevatorName: mainLift }),
+    edge('lift-main-23', 'main-lift-2', 'main-lift-3', 110, 4, { kind: 'elevator', elevatorId: 'lift-main', elevatorName: mainLift }),
+    edge('lift-side-13', 'side-lift-1', 'side-lift-3', 100, 8, { kind: 'elevator', elevatorId: 'lift-side', elevatorName: sideLift }),
+    edge('main-lift-to-events', 'main-lift-3', 'event-room', 130, 6),
+    edge('side-lift-to-events', 'side-lift-3', 'event-room', 125, 12, { waypoints: [{ x: 70, y: 62 }, { x: 50, y: 62 }] })]
+};
+
 export const demos = [
   {
     id: 'demo-library', demo: true, category: 'library', icon: 'book', color: 'mint',
@@ -47,7 +71,7 @@ export const demos = [
       'Оқуға және білім алуға арналған тыныш орын. Бас кіреберістен бастаңыз немесе жоспардан басқа нүктені таңдаңыз.',
       'A quiet place to read and study. Start at the main entrance or choose another point on the floor plan.'),
     center: [76.944, 43.246], schematic: [41, 42],
-    features: ['stepFree', 'ramp', 'handrails', 'tactile', 'restroom']
+    features: ['stepFree', 'ramp', 'handrails', 'tactile', 'restroom', 'elevator']
   },
   {
     id: 'demo-clinic', demo: true, category: 'clinic', icon: 'health', color: 'blue',
@@ -68,7 +92,7 @@ export const demos = [
     center: [76.966, 43.258], schematic: [68, 30],
     features: ['stepFree', 'tactile', 'restroom']
   }
-].map(place => ({ ...place, plan: place.id === 'demo-library' ? demoPlan : {
+].map(place => ({ ...place, plan: place.id === 'demo-library' ? libraryPlan : {
   ...demoPlan, edges: demoPlan.edges.map(edge => ({
     ...edge,
     kind: edge.kind === 'ramp' && !place.features.includes('ramp') ? 'corridor' : edge.kind,

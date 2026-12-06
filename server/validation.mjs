@@ -109,6 +109,7 @@ export function publication(value) {
     id: identifier(edge?.id), from: identifier(edge.from), to: identifier(edge.to),
     width: Number(edge.width), length: Number(edge.length), kind: edge.kind,
     handrails: edge.handrails === true, tactile: edge.tactile === true, photo: image(edge.photo),
+    ...(edge.elevatorId === undefined ? {} : { elevatorId: identifier(edge.elevatorId), elevatorName: plain(edge.elevatorName, 70) }),
     ...(edge.waypoints === undefined ? {} : { waypoints: planPositions(edge.waypoints) })
   }));
   unique(edges);
@@ -116,6 +117,18 @@ export function publication(value) {
     || edge.waypoints?.length && nodeFloors.get(edge.from) !== nodeFloors.get(edge.to)
     || !Number.isInteger(edge.width) || edge.width < 20 || edge.width > 1000
     || !Number.isFinite(edge.length) || edge.length < 1 || edge.length > 2000 || !kinds.includes(edge.kind))) fail('badPlan');
+  const elevators = new Map();
+  for (const edge of edges.filter(item => item.elevatorId)) {
+    if (edge.kind !== 'elevator' || !edge.elevatorName || nodeFloors.get(edge.from) === nodeFloors.get(edge.to)) fail('badPlan');
+    if (!elevators.has(edge.elevatorId)) elevators.set(edge.elevatorId, { edge, stops: new Map() });
+    const lift = elevators.get(edge.elevatorId);
+    if (['elevatorName', 'width', 'length', 'handrails', 'tactile'].some(key => lift.edge[key] !== edge[key])) fail('badPlan');
+    for (const id of [edge.from, edge.to]) {
+      const floor = nodeFloors.get(id);
+      if (lift.stops.has(floor) && lift.stops.get(floor) !== id) fail('badPlan');
+      lift.stops.set(floor, id);
+    }
+  }
 
   return {
     description: plain(value.description, 2000), features: Array.isArray(value.features) ? features.filter(key => value.features.includes(key)) : [],

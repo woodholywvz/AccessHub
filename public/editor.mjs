@@ -114,7 +114,7 @@ function shapeEditor(lang, draft, room) {
 function passageEditor(lang, draft) {
   const { plan, floor, editor } = draft;
   const ids = new Set(plan.nodes.filter(node => node.floor === floor).map(node => node.id));
-  const edges = plan.edges.filter(edge => ids.has(edge.from) || ids.has(edge.to));
+  const edges = plan.edges.filter(edge => !edge.elevatorId && (ids.has(edge.from) || ids.has(edge.to)));
   const current = edges.find(edge => edge.id === editor.focusId);
   const canTrace = current && ids.has(current.from) && ids.has(current.to);
   const typeOptions = kinds.map(kind => '<option value="' + kind + '"' + selected(current?.kind === kind) + '>' + tx(lang, kind) + '</option>').join('');
@@ -133,6 +133,43 @@ function passageEditor(lang, draft) {
     (current ? editorButton(lang, 'editor-new-passage', 'editorNewPassage') : '') +
     (canTrace ? editorButton(lang, 'editor-trace-passage', 'tracePassage', current.id, { disabled: !!editor.geometry }) : '') +
     (plan.nodes.length > 1 ? form : '') + itemList(edges, edge => esc(edgeName({ plan }, edge, lang)), 'editor-passage', editor.focusId, lang);
+}
+
+export function elevatorStops(plan, edges) {
+  const ids = new Set(edges.flatMap(edge => [edge.from, edge.to]));
+  return new Map(plan.nodes.filter(node => ids.has(node.id)).map(node => [node.floor, node.id]));
+}
+
+export function elevatorSegments(stops, previous, settings) {
+  return stops.slice(1).map((to, i) => {
+    const from = stops[i];
+    const edge = previous.find(item => item.from === from && item.to === to || item.from === to && item.to === from);
+    return { id: edge?.id || newId(), from, to, photo: edge?.photo || '', ...settings };
+  });
+}
+
+function elevatorEditor(lang, { plan, editor }) {
+  const groups = new Map(plan.edges.filter(edge => edge.elevatorId).map(edge => [edge.elevatorId,
+    { id: edge.elevatorId, name: edge.elevatorName }]));
+  const edges = plan.edges.filter(edge => edge.elevatorId === editor.focusId);
+  const current = edges[0];
+  const stops = elevatorStops(plan, edges);
+  const available = new Set(plan.nodes.map(node => node.floor)).size;
+  return '<h2>' + tx(lang, 'elevators') + '</h2><p>' + tx(lang, available < 2 ? 'liftNeedPoints' : 'liftEditorHint') + '</p>' +
+    itemList([...groups.values()], lift => lx(lang, lift.name), 'editor-elevator', editor.focusId, lang) +
+    (current ? editorButton(lang, 'editor-new-elevator', 'addElevator') : '') +
+    (available < 2 ? '' : '<form class="editor-properties" data-form="editor-elevator"><label><span>' + tx(lang, 'liftName') +
+    '</span><input id="editor-lift-name" name="name" maxlength="70" required value="' + lx(lang, current?.elevatorName) + '"></label>' +
+    '<fieldset class="lift-stops"><legend>' + tx(lang, 'liftStops') + '</legend>' + plan.floors.map(floor => {
+      const nodes = plan.nodes.filter(node => node.floor === floor.id);
+      return '<label><span>' + lx(lang, floor.label) + '</span><select name="stop-' + esc(floor.id) + '"' + (nodes.length ? '' : ' disabled') +
+        '><option value="">' + tx(lang, nodes.length ? 'liftNoStop' : 'liftNoFloorPoints') + '</option>' + nodes.map(node => '<option value="' + esc(node.id) +
+        '"' + selected(stops.get(floor.id) === node.id) + '>' + esc(nodeName(node, lang)) + '</option>').join('') + '</select></label>';
+    }).join('') + '</fieldset><div class="field-grid">' + numberField(lang, 'width', 'liftDoorWidth', current?.width, 20, 1000) +
+    numberField(lang, 'length', 'liftStopDistance', current?.length ?? 4, 1, 2000, 'any') + '</div>' +
+    checks(lang, current || {}, ['handrails', 'tactile']) + errorSlot() + '<div class="guide-actions"><button class="button primary">' +
+    tx(lang, current ? 'applyEditorEdit' : 'addElevator') + '</button>' +
+    (current ? editorButton(lang, 'editor-remove-elevator', 'delete', editor.focusId) : '') + '</div></form>');
 }
 
 function checkEditor(lang, draft, outcome, from, to, profile) {
@@ -161,13 +198,14 @@ export function showEditor({ lang, place, draft, user, planViews }) {
   const to = checking ? editor.testTo : editor.mode === 'passages' ? traced?.to || editor.to : '';
   const outcome = checking ? routeFor({ ...place, plan }, { from, to }, editor.testNeeds ? user?.needs || emptyNeeds : emptyNeeds) : {};
   const inspector = checking ? checkEditor(lang, draft, outcome, from, to, user?.needs) :
-    editor.mode === 'passages' ? passageEditor(lang, draft) : shapeEditor(lang, draft, editor.mode === 'rooms');
+    editor.mode === 'passages' ? passageEditor(lang, draft) : editor.mode === 'elevators' ? elevatorEditor(lang, draft) :
+      shapeEditor(lang, draft, editor.mode === 'rooms');
   const selectedPoint = editor.mode === 'points' && plan.nodes.find(node => node.id === editor.focusId && node.floor === floor.id);
   return '<a class="text-back" href="' + placeLink(place.id) + '">' + icon('back', 19) + lx(lang, place.title) +
     '</a><div class="editor-title"><h1>' + tx(lang, 'draft') + '</h1><button class="button primary" form="publication-form">' +
     icon('check', 18) + tx(lang, 'publish') + '</button></div><div class="editor-layout"><section class="surface editor-panel editor-workspace">' +
     '<div class="editor-tools" aria-label="' + tx(lang, 'editorTools') + '">' +
-    [['points','points'], ['passages','passages'], ['rooms','editorRooms'], ['check','editorCheckRoute']].map(([mode, label]) =>
+    [['points','points'], ['passages','passages'], ['elevators','elevators'], ['rooms','editorRooms'], ['check','editorCheckRoute']].map(([mode, label]) =>
       editorButton(lang, 'editor-mode', label, mode, { pressed: editor.mode === mode, className: editor.mode === mode ? 'selected' : '' })).join('') +
     '</div><div class="editor-floor-bar"><label><span>' + tx(lang, 'floor') + '</span><select id="editor-floor">' +
     plan.floors.map(item => '<option value="' + esc(item.id) + '"' + selected(item.id === floor.id) + '>' + lx(lang, item.label) + '</option>').join('') +

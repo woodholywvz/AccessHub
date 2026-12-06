@@ -27,6 +27,7 @@ const paths = {
   check: '<path d="m5 12 4 4L19 6"/>',
   filter: '<path d="M4 7h16M7 12h10m-7 5h4"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  elevator: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 4v16m-6-9 2-2 2 2m-2-2v6m6-2 2 2 2-2m-2 2V9"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
   target: '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 3v2m0 14v2m7-9h2M3 12h2"/>',

@@ -8,6 +8,26 @@ export function nodeName(node, lang) {
   return typeof node?.name === 'object' ? node.name[lang] || node.name.ru : node?.name;
 }
 
+export function blockedByElevators(plan, blocked) {
+  if (!blocked.size) return blocked;
+  const elevators = new Set(plan.edges.filter(edge => edge.elevatorId && blocked.has(edge.id)).map(edge => edge.elevatorId));
+  if (!elevators.size) return blocked;
+  return new Set([...blocked, ...plan.edges.filter(edge => elevators.has(edge.elevatorId)).map(edge => edge.id)]);
+}
+
+export function routeLegs(route) {
+  const legs = [];
+  for (const [i, edge] of (route?.segments || []).entries()) {
+    const last = legs.at(-1);
+    const to = route.points[i + 1];
+    if (edge.elevatorId && last?.edge.elevatorId === edge.elevatorId) {
+      last.to = to;
+      last.length += edge.length;
+    } else legs.push({ from: route.points[i], to, edge, length: edge.length });
+  }
+  return legs;
+}
+
 function usable(edge, from, to, profile, blocked) {
   return !blocked.has(edge.id)
     && (!profile.width || edge.width >= profile.width)
@@ -20,11 +40,12 @@ function usable(edge, from, to, profile, blocked) {
 export function findRoute(plan, start, finish, profile = emptyNeeds, blocked = new Set()) {
   const nodes = new Map(plan.nodes.map(node => [node.id, node]));
   if (!nodes.has(start) || !nodes.has(finish) || start === finish) return null;
+  const unavailable = blockedByElevators(plan, blocked);
   const adjacent = new Map(plan.nodes.map(node => [node.id, []]));
   for (const edge of plan.edges) {
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
-    if (!from || !to || !usable(edge, from, to, profile, blocked)) continue;
+    if (!from || !to || !usable(edge, from, to, profile, unavailable)) continue;
     adjacent.get(from.id).push([to.id, edge]);
     adjacent.get(to.id).push([from.id, edge]);
   }

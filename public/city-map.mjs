@@ -119,7 +119,7 @@ export class CityMap {
   }
 
   update() {
-    const { city, lang, places, query, area, selection } = this.params;
+    const { city, lang, places, query, area, selection, filter } = this.params;
     this.host.setAttribute('aria-label', t(lang, 'mapTitle'));
     if (this.city !== city) {
       this.map.setView(coordinates(cities[city]), 14, { animate: false });
@@ -146,7 +146,7 @@ export class CityMap {
       const marker = this.leaflet.divIcon({ html: link, className: 'live-marker-wrap', iconSize: [31, 31], iconAnchor: [15, 15] });
       this.leaflet.marker(coordinates(place.center), { icon: marker, keyboard: false, interactive: false }).addTo(this.markers);
     }
-    const resultKey = city + '|' + query;
+    const resultKey = [city, query, filter].join('|');
     if (!area && located.length && this.resultKey !== resultKey) {
       this.resultKey = resultKey;
       this.map.fitBounds(located.map(place => coordinates(place.center)), {
