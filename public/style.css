@@ -198,10 +198,12 @@ main.shell { padding-top: 28px; min-height: calc(100svh - 196px); }
 .floor-select { display: flex; flex-wrap: wrap; gap: 4px; }
 .plan-canvas { position: relative; aspect-ratio: var(--plan-ratio,1.667); isolation: isolate; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: repeating-linear-gradient(90deg,transparent 0 23px,var(--line) 23px 24px), repeating-linear-gradient(0deg,var(--surface-muted) 0 23px,var(--line) 23px 24px); }
 .plan-view { min-width: 0; }
-.plan-zoom { display: flex; justify-content: end; align-items: center; gap: 5px; margin-block: 8px; }
+.plan-zoom { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 5px; margin-block: 8px; }
+.plan-zoom-hint { color: var(--sub); margin-inline-end: auto; font-size: .875rem; }
 .plan-zoom .icon-button, .plan-zoom-level { min-height: 44px; min-width: 44px; }
 .plan-zoom-level { min-width: 66px; font-variant-numeric: tabular-nums; }
-.plan-viewport { max-height: min(65dvh, 700px); overflow: auto; border: 1px solid var(--line); border-radius: 13px; }
+.plan-viewport { max-height: min(65dvh, 700px); overflow: auto; touch-action: pan-x pan-y; overflow-anchor: none;
+  border: 1px solid var(--line); border-radius: 13px; }
 .plan-viewport .plan-canvas { width: var(--plan-zoom, 100%); border: 0; border-radius: 0; }
 .plan-canvas:is([data-plan-position="points"], [data-plan-position="rooms"]) { cursor: crosshair; }
 .plan-svg, .floor-image { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

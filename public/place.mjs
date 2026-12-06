@@ -114,11 +114,12 @@ export function planViewer(lang, plan, floor, options, views, scope) {
   const key = scope + '/' + floor.id;
   const zoom = views?.get(key)?.zoom || 100;
   return '<div class="plan-view"><div class="plan-zoom" role="group" aria-label="' + tx(lang, 'planZoom') + '">' +
+    '<small id="plan-zoom-hint" class="plan-zoom-hint">' + tx(lang, 'planZoomHint') + '</small>' +
     iconButton('plan-zoom', 'minus', t(lang, 'zoomOut'), 'data-value="-50"' + (zoom <= 100 ? ' disabled' : '')) +
     '<button type="button" class="chip plan-zoom-level" data-action="plan-zoom" data-value="reset" title="' + tx(lang, 'resetPlanZoom') +
-    '" aria-label="' + tx(lang, 'resetPlanZoom') + '" aria-describedby="plan-zoom-value"><span id="plan-zoom-value" aria-live="polite">' + zoom + '%</span></button>' +
+    '" aria-label="' + tx(lang, 'resetPlanZoom') + '" aria-describedby="plan-zoom-value"><span id="plan-zoom-value" aria-live="polite">' + Math.round(zoom) + '%</span></button>' +
     iconButton('plan-zoom', 'plus', t(lang, 'zoomIn'), 'data-value="50"' + (zoom >= 300 ? ' disabled' : '')) +
-    '</div><div class="plan-viewport" data-plan-view="' + esc(key) + '" tabindex="0" role="region" aria-label="' + tx(lang, 'floorPlan') +
+    '</div><div class="plan-viewport" data-plan-view="' + esc(key) + '" tabindex="0" role="region" aria-describedby="plan-zoom-hint" aria-label="' + tx(lang, 'floorPlan') +
     ' · ' + lx(lang, floor.label) + '" style="--plan-zoom:' + zoom + '%">' + planDiagram(lang, plan, floor, options) + '</div></div>';
 }
 

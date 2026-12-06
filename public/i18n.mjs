@@ -107,6 +107,7 @@ const words = {
   zoomIn: ['Приблизить', 'Үлкейту', 'Zoom in'],
   zoomOut: ['Отдалить', 'Кішірейту', 'Zoom out'],
   planZoom: ['Масштаб плана', 'Жоспар масштабы', 'Floor plan zoom'],
+  planZoomHint: ['Колесо мыши или два пальца', 'Тінтуір дөңгелегі немесе екі саусақ', 'Mouse wheel or two fingers'],
   resetPlanZoom: ['Вернуть масштаб 100%', 'Масштабты 100%-ға қайтару', 'Reset zoom to 100%'],
   recenter: ['Центр карты', 'Карта ортасы', 'Center map'],
   empty: ['Места не найдены', 'Орын табылмады', 'No places found'],

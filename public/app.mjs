@@ -3,6 +3,7 @@ import { languages, local, t } from './i18n.mjs';
 import { emptyNeeds, needs, nodeName, routeLegs, validRampSlope } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
+import { bindPlanGestures, zoomPlanButton } from './plan-zoom.mjs';
 import { edgeName, planPointPhotoMarker, routeFor, showPlace, showPublicPlan } from './place.mjs';
 import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, editorPhotoField, selectedPointPhoto, elevatorSegments, elevatorStops } from './editor.mjs';
 import { contourBounds, maxPlanVertices, roomContour, svgPlanPoints, validRoomContour } from './plan-geometry.mjs';
@@ -163,6 +164,7 @@ function render({ refocus = true } = {}) {
   if (settings && floorSettingsOpen) settings.open = true;
   const viewport = app.querySelector('[data-plan-view]');
   const view = viewport && state.planViews.get(viewport.dataset.planView);
+  if (viewport) bindPlanGestures(viewport, state.planViews, cancelEditorDrag);
   if (view) viewport.scrollTo(view.left || 0, view.top || 0);
   cityMap.connect({
     city: state.city, lang, key: state.mapKey, checked: state.booted, query: state.query, area: state.area, filter: state.filter,
@@ -173,27 +175,6 @@ function render({ refocus = true } = {}) {
   const searchInput = app.querySelector('#catalog-query');
   if (searchInput && typed !== null) searchInput.value = typed;
   if (refocus && !dialog.open) restoreFocus(previous);
-}
-
-function zoomPlan(button) {
-  const viewer = button.closest('.plan-view');
-  const viewport = viewer.querySelector('[data-plan-view]');
-  const key = viewport.dataset.planView;
-  const current = state.planViews.get(key)?.zoom || 100;
-  const zoom = button.dataset.value === 'reset' ? 100 : Math.max(100, Math.min(300, current + Number(button.dataset.value)));
-  if (zoom === current) return;
-  const centerX = viewport.scrollLeft + viewport.clientWidth / 2;
-  const centerY = viewport.scrollTop + Math.min(viewport.clientHeight, viewport.scrollHeight) / 2;
-  viewport.style.setProperty('--plan-zoom', zoom + '%');
-  viewport.scrollTo(zoom === 100 ? 0 : centerX * zoom / current - viewport.clientWidth / 2,
-    zoom === 100 ? 0 : centerY * zoom / current - viewport.clientHeight / 2);
-  state.planViews.delete(key);
-  state.planViews.set(key, { zoom, left: viewport.scrollLeft, top: viewport.scrollTop });
-  if (state.planViews.size > 60) state.planViews.delete(state.planViews.keys().next().value);
-  viewer.querySelector('#plan-zoom-value').textContent = zoom + '%';
-  viewer.querySelector('[data-value="-50"]').disabled = zoom === 100;
-  viewer.querySelector('[data-value="50"]').disabled = zoom === 300;
-  if (button.disabled) viewer.querySelector('[data-value="reset"]').focus({ preventScroll: true });
 }
 
 function selectOnMap(id) {
@@ -862,7 +843,7 @@ async function action(name, button) {
     case 'zoom-in':
     case 'zoom-out':
     case 'recenter': cityMap.control(name); break;
-    case 'plan-zoom': zoomPlan(button); break;
+    case 'plan-zoom': zoomPlanButton(button, state.planViews); break;
     case 'pane':
       state.pane = data.value;
       render();
@@ -1040,12 +1021,7 @@ function moveLineEnd(line, first, x, y) {
   points[first ? 0 : points.length - 1] = (x * 10) + ',' + (y * 6);
   line.setAttribute('points', points.join(' '));
 }
-app.addEventListener('pointermove', event => {
-  const drag = editorDrag;
-  if (!drag || event.pointerId !== drag.pointerId || state.draft !== drag.draft) return;
-  if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
-  drag.moved = true;
-  const { x, y } = dragPosition(drag, event);
+function drawEditorDrag(drag, { x, y }) {
   drag.element.style.left = x + '%';
   drag.element.style.top = y + '%';
   if (drag.outline) drag.outline.setAttribute('points', svgPlanPoints(shiftedContour(drag, { x, y })));
@@ -1056,6 +1032,22 @@ app.addEventListener('pointermove', event => {
   }
   for (const line of drag.outgoing) moveLineEnd(line, true, x, y);
   for (const line of drag.incoming) moveLineEnd(line, false, x, y);
+}
+
+function cancelEditorDrag(viewport) {
+  const drag = editorDrag;
+  if (!drag || !viewport.contains(drag.canvas)) return;
+  editorDrag = null;
+  if (drag.moved) drawEditorDrag(drag, drag.room ? drag.bounds : drag.shape);
+  if (drag.element.hasPointerCapture(drag.pointerId)) drag.element.releasePointerCapture(drag.pointerId);
+}
+
+app.addEventListener('pointermove', event => {
+  const drag = editorDrag;
+  if (!drag || event.pointerId !== drag.pointerId || state.draft !== drag.draft) return;
+  if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+  drag.moved = true;
+  drawEditorDrag(drag, dragPosition(drag, event));
 });
 function finishEditorDrag(event) {
   const drag = editorDrag;
