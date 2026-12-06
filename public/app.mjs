@@ -47,7 +47,7 @@ const state = {
   guestNeeds: readRequirements(),
   user: null, identity: null, methods: null, hosted: !!document.querySelector('meta[name="accesshub-identity"]'),
   mapKey: '', organizationCodes: false, demoMode: false, demoView: stored('demo-view', 'admin'),
-  booted: false, place: null, detail: {}, draft: null, modal: null, error: ''
+  booted: false, place: null, detail: {}, draft: null, modal: null, error: '', planViews: new Map()
 };
 setDemoRequestView(state.demoView);
 let toastTimer;
@@ -139,6 +139,11 @@ function restoreFocus(previous) {
 
 function render({ refocus = true } = {}) {
   const previous = document.activeElement;
+  const oldViewport = app.querySelector('[data-plan-view]');
+  if (oldViewport) {
+    const view = state.planViews.get(oldViewport.dataset.planView);
+    if (view) Object.assign(view, { left: oldViewport.scrollLeft, top: oldViewport.scrollTop });
+  }
   const scroll = app.querySelector('.catalog-results')?.scrollTop || 0;
   const typed = previous?.id === 'catalog-query' && previous.value !== previous.defaultValue ? previous.value : null;
   const lang = state.lang;
@@ -150,6 +155,9 @@ function render({ refocus = true } = {}) {
     '</main><div class="shell">' + footer(lang) + '</div>';
   const settings = app.querySelector('.editor-settings');
   if (settings && floorSettingsOpen) settings.open = true;
+  const viewport = app.querySelector('[data-plan-view]');
+  const view = viewport && state.planViews.get(viewport.dataset.planView);
+  if (view) viewport.scrollTo(view.left || 0, view.top || 0);
   cityMap.connect({
     city: state.city, lang, key: state.mapKey, checked: state.booted, query: state.query, area: state.area,
     selection: state.mapSelection, places: discoveryPlaces(state), onSelection: selectOnMap
@@ -159,6 +167,27 @@ function render({ refocus = true } = {}) {
   const searchInput = app.querySelector('#catalog-query');
   if (searchInput && typed !== null) searchInput.value = typed;
   if (refocus && !dialog.open) restoreFocus(previous);
+}
+
+function zoomPlan(button) {
+  const viewer = button.closest('.plan-view');
+  const viewport = viewer.querySelector('[data-plan-view]');
+  const key = viewport.dataset.planView;
+  const current = state.planViews.get(key)?.zoom || 100;
+  const zoom = button.dataset.value === 'reset' ? 100 : Math.max(100, Math.min(300, current + Number(button.dataset.value)));
+  if (zoom === current) return;
+  const centerX = viewport.scrollLeft + viewport.clientWidth / 2;
+  const centerY = viewport.scrollTop + Math.min(viewport.clientHeight, viewport.scrollHeight) / 2;
+  viewport.style.setProperty('--plan-zoom', zoom + '%');
+  viewport.scrollTo(zoom === 100 ? 0 : centerX * zoom / current - viewport.clientWidth / 2,
+    zoom === 100 ? 0 : centerY * zoom / current - viewport.clientHeight / 2);
+  state.planViews.delete(key);
+  state.planViews.set(key, { zoom, left: viewport.scrollLeft, top: viewport.scrollTop });
+  if (state.planViews.size > 60) state.planViews.delete(state.planViews.keys().next().value);
+  viewer.querySelector('#plan-zoom-value').textContent = zoom + '%';
+  viewer.querySelector('[data-value="-50"]').disabled = zoom === 100;
+  viewer.querySelector('[data-value="50"]').disabled = zoom === 300;
+  if (button.disabled) viewer.querySelector('[data-value="reset"]').focus({ preventScroll: true });
 }
 
 function selectOnMap(id) {
@@ -763,6 +792,7 @@ async function action(name, button) {
     case 'zoom-in':
     case 'zoom-out':
     case 'recenter': cityMap.control(name); break;
+    case 'plan-zoom': zoomPlan(button); break;
     case 'pane':
       state.pane = data.value;
       render();

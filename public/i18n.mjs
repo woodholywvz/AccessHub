@@ -97,6 +97,8 @@ const words = {
   catalogUnavailable: ['Поиск 2ГИС временно недоступен. Попробуйте ещё раз.', '2GIS іздеуі уақытша қолжетімсіз. Қайталап көріңіз.', '2GIS search is temporarily unavailable. Please try again.'],
   zoomIn: ['Приблизить', 'Үлкейту', 'Zoom in'],
   zoomOut: ['Отдалить', 'Кішірейту', 'Zoom out'],
+  planZoom: ['Масштаб плана', 'Жоспар масштабы', 'Floor plan zoom'],
+  resetPlanZoom: ['Вернуть масштаб 100%', 'Масштабты 100%-ға қайтару', 'Reset zoom to 100%'],
   recenter: ['Центр карты', 'Карта ортасы', 'Center map'],
   empty: ['Места не найдены', 'Орын табылмады', 'No places found'],
   emptyText: ['Попробуйте другой запрос или измените фильтры.', 'Басқа сұрау енгізіңіз немесе сүзгіні өзгертіңіз.', 'Try a different term or change the filters.'],

@@ -2,7 +2,7 @@ import { emptyNeeds, features, kinds, nodeName } from './routing.mjs';
 import { t } from './i18n.mjs';
 import { esc, tx, lx, icon, checked, errorSlot, placeLink, selected } from './ui.mjs';
 import { checks } from './account.mjs';
-import { edgeName, planDiagram, routeFor } from './place.mjs';
+import { edgeName, planViewer, routeFor } from './place.mjs';
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(3)), value => value.toString(36)).join('-');
 export const starter = lang => ({ id: newId(), label: t(lang, 'floorOne'), image: '' });
@@ -152,7 +152,7 @@ function checkEditor(lang, draft, outcome, from, to, profile) {
     (loose.length ? '<p class="editor-loose">' + tx(lang, 'editorLoosePoints') + ' · ' + loose.length + '</p>' : '');
 }
 
-export function showEditor({ lang, place, draft, user }) {
+export function showEditor({ lang, place, draft, user, planViews }) {
   const { plan, editor } = draft;
   const floor = plan.floors.find(item => item.id === draft.floor);
   const checking = editor.mode === 'check';
@@ -173,7 +173,7 @@ export function showEditor({ lang, place, draft, user }) {
     plan.floors.map(item => '<option value="' + esc(item.id) + '"' + selected(item.id === floor.id) + '>' + lx(lang, item.label) + '</option>').join('') +
     '</select></label>' + editorButton(lang, 'editor-floor-add', 'addFloor', '', { disabled: plan.floors.length >= 5 }) +
     editorButton(lang, 'editor-undo', 'editorUndo', '', { disabled: !draft.history.length }) + '</div>' +
-    planDiagram(lang, plan, floor, { editor, from, to, ...outcome }) +
+    planViewer(lang, plan, floor, { editor, from, to, ...outcome }, planViews, 'edit/' + place.id) +
     geometryToolbar(lang, editor.geometry) +
     selectedPointPhoto(lang, selectedPoint) +
     '<details class="editor-settings">' + '<summary>' + tx(lang, 'editorFloorSettings') + '</summary>' +

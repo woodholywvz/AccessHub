@@ -96,6 +96,18 @@ export function planDiagram(lang, plan, floor, { demo = false, route = null, fro
     }).join('') + '</div>';
 }
 
+export function planViewer(lang, plan, floor, options, views, scope) {
+  const key = scope + '/' + floor.id;
+  const zoom = views?.get(key)?.zoom || 100;
+  return '<div class="plan-view"><div class="plan-zoom" role="group" aria-label="' + tx(lang, 'planZoom') + '">' +
+    iconButton('plan-zoom', 'minus', t(lang, 'zoomOut'), 'data-value="-50"' + (zoom <= 100 ? ' disabled' : '')) +
+    '<button type="button" class="chip plan-zoom-level" data-action="plan-zoom" data-value="reset" title="' + tx(lang, 'resetPlanZoom') +
+    '" aria-label="' + tx(lang, 'resetPlanZoom') + '" aria-describedby="plan-zoom-value"><span id="plan-zoom-value" aria-live="polite">' + zoom + '%</span></button>' +
+    iconButton('plan-zoom', 'plus', t(lang, 'zoomIn'), 'data-value="50"' + (zoom >= 300 ? ' disabled' : '')) +
+    '</div><div class="plan-viewport" data-plan-view="' + esc(key) + '" tabindex="0" role="region" aria-label="' + tx(lang, 'floorPlan') +
+    ' · ' + lx(lang, floor.label) + '" style="--plan-zoom:' + zoom + '%">' + planDiagram(lang, plan, floor, options) + '</div></div>';
+}
+
 function floorSelect(lang, plan, current) {
   return '<div class="floor-select" aria-label="' + tx(lang, 'floor') + '">' + plan.floors.map(floor =>
     '<button class="chip ' + (floor.id === current ? 'selected' : '') + '" data-action="floor" data-value="' + esc(floor.id) +
@@ -145,7 +157,7 @@ function routeGuide(lang, plan, detail, route) {
 
 const formatDistance = (lang, length) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(length) + ' ' + tx(lang, 'meter');
 
-function planSection(lang, place, detail, profile) {
+function planSection(lang, place, detail, profile, views) {
   const plan = place.plan;
   if (!plan?.floors?.length) return '<section class="surface no-plan"><span class="place-icon blue">' + icon('layers', 25) + '</span><div><h2>' +
     tx(lang, 'noPlan') + '</h2><p>' + tx(lang, 'noPlanText') + '</p></div></section>';
@@ -179,7 +191,8 @@ function planSection(lang, place, detail, profile) {
       tx(lang, explainNoRoute(plan, from, detail.to, profile, blocked)) + '</p></div>');
   return '<div class="plan-layout' + (guiding ? ' guiding' : '') + '" id="route-panel" tabindex="-1"><section class="surface diagram-card"><div class="panel-heading"><div><h2>' +
     tx(lang, 'floorPlan') + '</h2></div>' + floorSelect(lang, plan, floor.id) + '</div>' +
-    planDiagram(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? route?.points[1]?.id : null, blocked, pickDestination: !guiding }) +
+    planViewer(lang, plan, floor, { demo: place.demo, route, from, to: detail.to, next: guiding ? route?.points[1]?.id : null,
+      blocked, pickDestination: !guiding }, views, 'place/' + place.id) +
     floorPhotos(lang, plan, floor) +
     (place.demo ? '<div class="demo-control">' +
       '<p role="status">' + icon(detail.closed ? 'alert' : 'info', 18) + '<span>' +
@@ -295,5 +308,5 @@ export function showPlace(state) {
     '<div class="place-jumps">' + (place.plan?.floors?.length ? jump('route-panel', 'route') : '') + jump('obstacles-panel', 'obstacles', count) +
     (place.type === 'building' ? jump('inside-panel', 'inBuilding') : '') + '</div>' + visitInfo(lang, place, requirements) +
     (place.demo ? notice(lang, 'demoPlaceHint') : place.planScope ? notice(lang, 'sharedBuildingPlan') : place.hasOwner ? notice(lang, 'providerOwner') : '') +
-    planSection(lang, place, detail, requirements) + reportSection(lang, place) + insideSection(lang, place, inside);
+    planSection(lang, place, detail, requirements, state.planViews) + reportSection(lang, place) + insideSection(lang, place, inside);
 }
