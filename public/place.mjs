@@ -329,6 +329,13 @@ function visitInfo(lang, place, profile) {
     hours(lang, place.schedule) + '</section>';
 }
 
+export function showPublicPlan({ lang, place, detail, requirements = emptyNeeds, planViews }) {
+  const heading = '<header class="public-plan-heading"><h1>' + lx(lang, place.title) + '</h1>' +
+    (place.address ? '<p class="address">' + lx(lang, place.address) + '</p>' : '') + '</header>';
+  return heading + planSection(lang, place, detail, requirements, planViews) +
+    '<a href="' + placeLink(place.id) + '" class="button secondary public-plan-details">' + tx(lang, 'placeDetails') + '</a>';
+}
+
 export function showPlace(state) {
   const { lang, place, detail, inside, requirements = emptyNeeds, bookmarks } = state;
   const back = place.buildingId && place.buildingId !== place.id
@@ -348,6 +355,8 @@ export function showPlace(state) {
     '</div><div class="place-quick-actions">' + (external ? '<a class="button secondary" href="' + esc(external) + '" target="_blank" rel="noopener">' +
     icon('external', 17) + tx(lang, 'open2GIS') + '</a>' : '') + (place.canEdit ? '<a class="button primary" href="' + editLink(place.id) + '">' +
     icon('edit', 18) + tx(lang, place.hasOwner ? 'editPlan' : 'publishPlan') + '</a>' : '') +
+    (place.canEdit && place.hasOwner && place.plan ? '<button type="button" class="button secondary" data-action="plan-qr">' +
+      icon('qr', 18) + tx(lang, 'planQr') + '</button>' : '') +
     (place.canIssueClaim ? '<button class="button secondary" data-action="issue-claim-code">' + tx(lang, 'issueClaimCode') + '</button>' : '') +
     '</div></section>' +
     '<div class="place-jumps">' + (place.plan?.floors?.length ? jump('route-panel', 'route') : '') + jump('obstacles-panel', 'obstacles', count) +

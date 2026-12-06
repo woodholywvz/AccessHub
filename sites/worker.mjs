@@ -2,6 +2,7 @@ import assets from 'accesshub-assets';
 import { demos } from '../public/demo.mjs';
 import { findRoute, hasNeeds } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces, searchPublishedPlaces } from '../server/catalog.mjs';
+import { planQr, planQrDownloadHeaders } from '../server/plan-qr.mjs';
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
 import { grantAdmin } from '../server/admin.mjs';
 import { issueOrganizationCode, verifyOrganizationCode } from '../server/organization-claims.mjs';
@@ -323,6 +324,14 @@ async function api(request, env, context, url) {
   const segments = path.split('/');
   const [,, area, id, group, object, operation] = segments;
   if (area !== 'place' || !catalogId(id) && !demoPlace(id)) fail('missingPlace', 404);
+  if (group === 'plan-qr' && segments.length === 5 && method === 'GET' && catalogId(id)) {
+    const record = await getPublication(env, id);
+    if (!record) fail('noPlan', 404);
+    if (!canManage(record, user)) fail('forbidden', 403);
+    const qr = planQr('https://accesshub.sbs/', id);
+    return query.get('download') === '1'
+      ? new Response(qr.svg, { headers: { ...assetHeaders, ...planQrDownloadHeaders(id) } }) : json(qr);
+  }
   if (Object.hasOwn(planImageFields, group) && object && operation === planImageFields[group] && segments.length === 7 && method === 'GET') {
     const record = await getPublication(env, id);
     const item = record && JSON.parse(record.data).plan[group]?.find(entry => entry.id === object);

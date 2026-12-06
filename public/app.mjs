@@ -1,13 +1,13 @@
 import { demos } from './demo.mjs';
-import { languages, t } from './i18n.mjs';
+import { languages, local, t } from './i18n.mjs';
 import { emptyNeeds, needs, nodeName, routeLegs, validRampSlope } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
-import { edgeName, planPointPhotoMarker, routeFor, showPlace } from './place.mjs';
+import { edgeName, planPointPhotoMarker, routeFor, showPlace, showPublicPlan } from './place.mjs';
 import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, editorPhotoField, selectedPointPhoto, elevatorSegments, elevatorStops } from './editor.mjs';
 import { contourBounds, maxPlanVertices, roomContour, svgPlanPoints, validRoomContour } from './plan-geometry.mjs';
 import { checks, profilePage, modalBody, rampLimitField } from './account.mjs';
-import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink, setDemoRequestView } from './ui.mjs';
+import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink, planLink, setDemoRequestView } from './ui.mjs';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -38,6 +38,7 @@ function readRequirements() {
 const savedLang = stored('lang', 'ru');
 const savedCity = stored('city', 'almaty');
 const isCatalog = view => view === 'home' || view === 'map';
+const isPlaceView = view => view === 'place' || view === 'plan';
 const state = {
   lang: languages.includes(savedLang) ? savedLang : 'ru',
   theme: stored('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
@@ -85,16 +86,18 @@ function nav(link, label, symbol, current) {
 }
 
 function header(lang) {
-  const navLinks = nav('#/', tx(lang, 'places'), 'search', ['home', 'map', 'place', 'edit'].includes(state.view)) +
+  const compact = state.view === 'plan';
+  const navLinks = compact ? '' : nav('#/', tx(lang, 'places'), 'search', ['home', 'map', 'place', 'edit'].includes(state.view)) +
     nav('#/saved', tx(lang, 'savedPlaces'), 'bookmark', state.view === 'saved') +
     nav('#/profile', tx(lang, 'account'), 'user', state.view === 'profile');
   const options = [['ru', 'RU', 'Русский'], ['kk', 'ҚАЗ', 'Қазақша'], ['en', 'EN', 'English']].map(([code, short, name]) =>
     '<option value="' + code + '" title="' + name + '"' + selected(code === lang) + '>' + short + '</option>').join('');
-  return '<a class="skip" href="#main" data-action="skip">' + tx(lang, 'skip') + '</a><header class="top"><div class="top-inner"><a class="brand" href="#/">' +
-    logo() + '</a><nav class="top-nav" aria-label="AccessHub">' + navLinks + '</nav><div class="top-actions"><label class="language-control">' +
+  return '<a class="skip" href="#main" data-action="skip">' + tx(lang, 'skip') + '</a><header class="top' + (compact ? ' compact-top' : '') +
+    '"><div class="top-inner"><a class="brand" href="#/">' + logo() + '</a>' +
+    (navLinks ? '<nav class="top-nav" aria-label="AccessHub">' + navLinks + '</nav>' : '') + '<div class="top-actions"><label class="language-control">' +
     icon('globe', 18) + '<select id="language" aria-label="' + tx(lang, 'language') + '">' + options + '</select>' + icon('down', 13) + '</label>' +
     iconButton('theme', state.theme === 'dark' ? 'sun' : 'moon', t(lang, state.theme === 'dark' ? 'light' : 'dark')) +
-    (state.user ? '<a class="avatar" href="#/profile" aria-label="' + tx(lang, 'profile') + '">' + esc(state.user.name[0]?.toUpperCase()) +
+    (compact ? '' : state.user ? '<a class="avatar" href="#/profile" aria-label="' + tx(lang, 'profile') + '">' + esc(state.user.name[0]?.toUpperCase()) +
       '</a>' : '<button class="button header-login" data-action="login" aria-label="' + tx(lang, 'signIn') + '">' + icon('user', 17) + '<span>' + tx(lang, 'signIn') +
       '</span></button>') + '</div></div></header>';
 }
@@ -117,6 +120,7 @@ function page() {
     tx(lang, 'changeRequirements') + '</button></section>');
   if (error) return '<a href="#/map" class="text-back">' + icon('back', 19) + tx(lang, 'back') + '</a>' + notice(lang, error, 'warning');
   if (!place) return '<p class="loading" role="status">' + tx(lang, 'loading') + '</p>';
+  if (view === 'plan') return showPublicPlan({ ...state, requirements: currentRequirements() });
   return view === 'edit' ? showEditor(state) : showPlace({ ...state, requirements: currentRequirements() });
 }
 
@@ -149,11 +153,12 @@ function render({ refocus = true } = {}) {
   const typed = previous?.id === 'catalog-query' && previous.value !== previous.defaultValue ? previous.value : null;
   const lang = state.lang;
   const floorSettingsOpen = app.querySelector('.editor-settings')?.open;
+  document.title = state.view === 'plan' && state.place ? local(lang, state.place.title) + ' · AccessHub' : 'AccessHub';
   document.documentElement.lang = lang;
   document.documentElement.dataset.theme = state.theme;
   document.querySelector('meta[name="theme-color"]').content = state.theme === 'dark' ? '#101a27' : '#f6f8f9';
   app.innerHTML = header(lang) + '<main class="shell page-' + state.view + '" id="main" tabindex="-1">' + page() +
-    '</main><div class="shell">' + footer(lang) + '</div>';
+    '</main>' + (state.view === 'plan' ? '' : '<div class="shell">' + footer(lang) + '</div>');
   const settings = app.querySelector('.editor-settings');
   if (settings && floorSettingsOpen) settings.open = true;
   const viewport = app.querySelector('[data-plan-view]');
@@ -227,9 +232,10 @@ function openModal(type, options = {}) {
   if (!dialog.open) modalOpener = document.activeElement;
   state.modal = { type, ...options };
   dialog.toggleAttribute('data-plan-photo-modal', type === 'plan-photo');
+  dialog.toggleAttribute('data-plan-qr-modal', type === 'plan-qr');
   dialog.innerHTML = type === 'route-requirements' ? requirementForm(state.lang) : modalBody(state);
   if (!dialog.open) dialog.showModal();
-  if (type === 'about') dialog.querySelector('button').focus();
+  if (type === 'about' || type === 'plan-qr') dialog.querySelector('button').focus();
   else dialog.querySelector('form input:not([type=radio]), form select')?.focus();
 }
 
@@ -291,7 +297,7 @@ async function loadPlace({ reset = false } = {}) {
     if (previous.shared) focusSection('route-panel');
   } catch (error) {
     if (!current()) return;
-    if (view === 'place' && state.place?.demo) return;
+    if (isPlaceView(view) && state.place?.demo) return;
     state.error = error.message;
     render();
   }
@@ -308,15 +314,15 @@ function readRoute() {
   lastHash = location.hash;
   const [path, query] = lastHash.split('?', 2);
   const [, view = '', id = ''] = /^#\/([^/]*)\/?([\w-]*)$/.exec(path) || [];
-  const next = ['map', 'profile', 'saved'].includes(view) ? view : ['place', 'edit'].includes(view) && id ? view : 'home';
+  const next = ['map', 'profile', 'saved'].includes(view) ? view : (isPlaceView(view) || view === 'edit') && id ? view : 'home';
   if (isCatalog(state.view) && !isCatalog(next)) state.catalogScroll = window.scrollY;
   if (next === 'map') state.pane = 'map';
   state.view = next;
   state.id = id;
   state.error = '';
-  state.place = next === 'place' ? demos.find(place => place.id === id) || null : null;
+  state.place = isPlaceView(next) ? demos.find(place => place.id === id) || null : null;
   const options = new URLSearchParams(query);
-  const shared = next === 'place' && options.has('from') && options.has('to');
+  const shared = isPlaceView(next) && options.has('from') && options.has('to');
   const detail = shared ? { from: options.get('from'), to: options.get('to'), shared } : {};
   state.detail = state.place ? syncDetail(state.place, detail) : detail;
   state.inside = emptyList();
@@ -326,7 +332,7 @@ function readRoute() {
   window.scrollTo(0, isCatalog(next) ? state.catalogScroll : 0);
   document.querySelector('#main').focus({ preventScroll: true });
   if (state.place && shared) focusSection('route-panel');
-  if (['place', 'edit'].includes(next)) loadPlace({ reset: true });
+  if (isPlaceView(next) || next === 'edit') loadPlace({ reset: true });
   if (next === 'profile' && state.booted && state.user) refreshAdminRole();
   if (isCatalog(next) && state.search.reload && !state.search.loading) runSearch('search', state.query, false);
 }
@@ -403,7 +409,7 @@ async function runSearch(type, q, append) {
 }
 
 async function refreshReports() {
-  if (state.view !== 'place' || !state.place || dialog.open || document.hidden) return;
+  if (!isPlaceView(state.view) || !state.place || dialog.open || document.hidden) return;
   const place = state.place;
   const request = reportRequest = {};
   const current = () => state.place === place && reportRequest === request;
@@ -776,6 +782,34 @@ async function action(name, button) {
       alertUser('chatGPTLinked');
       break;
     case 'about': openModal('about'); break;
+    case 'plan-qr': {
+      const place = state.place;
+      if (!place?.canEdit || !place.hasOwner || !place.plan) break;
+      openModal(name, { place });
+      const request = state.modal;
+      try {
+        const qr = await api('place/' + encodeURIComponent(place.id) + '/plan-qr');
+        if (state.modal === request) openModal(name, { place, qr });
+      } catch (error) {
+        if (state.modal === request) openModal(name, { place, error: error.message });
+      }
+      break;
+    }
+    case 'print-plan-qr': window.print(); break;
+    case 'copy-plan-link': {
+      const input = dialog.querySelector('[data-plan-qr-link]');
+      if (!input) break;
+      const status = dialog.querySelector('[data-qr-status]');
+      try {
+        await navigator.clipboard.writeText(input.value);
+        status.textContent = t(state.lang, 'linkCopied');
+      } catch {
+        input.focus();
+        input.select();
+        status.textContent = t(state.lang, 'planLinkSelected');
+      }
+      break;
+    }
     case 'view-plan-photo': {
       const plan = state.view === 'edit' ? state.draft?.plan : state.place?.plan;
       const item = photoItem(plan, data.photoGroup, data.id);
@@ -856,7 +890,8 @@ async function action(name, button) {
     case 'share-route': {
       const { from, to } = state.detail;
       if (!from || !to) break;
-      await sharePlace(placeLink(state.place.id) + '?' + new URLSearchParams({ from, to }), 'shareRoute');
+      const link = state.view === 'plan' ? planLink(state.place.id) : placeLink(state.place.id);
+      await sharePlace(link + '?' + new URLSearchParams({ from, to }), 'shareRoute');
       break;
     }
     case 'route-requirements': openModal('route-requirements'); break;
@@ -1314,7 +1349,7 @@ api('bootstrap').then(async result => {
   state.organizationCodes = result.organizationCodes;
   state.booted = true;
   render();
-  if (['place', 'edit'].includes(state.view)) await loadPlace();
+    if (isPlaceView(state.view) || state.view === 'edit') await loadPlace();
 }).catch(() => { state.booted = true; }).finally(() => {
   if (isCatalog(state.view) && !state.search.loading) runSearch('search', state.query, false);
   else state.search.reload = true;

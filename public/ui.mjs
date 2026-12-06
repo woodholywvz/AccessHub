@@ -17,6 +17,7 @@ const paths = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   bookmark: '<path d="M6 4h12v16l-6-4-6 4z"/>',
   share: '<path d="M12 15V3m-4 4 4-4 4 4M6 10H4v10h16V10h-2"/>',
+  qr: '<path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h3v3h-3zm7 0v3m-7 4h3m4 0v-1"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   external: '<path d="M13 4h7v7m0-7-9 9m7 0v7H4V6h7"/>',
   book: '<path d="M12 6a5 5 0 0 0-4-2H3v15h5a5 5 0 0 1 4 2 5 5 0 0 1 4-2h5V4h-5a5 5 0 0 0-4 2zm0 0v15"/>',
@@ -49,6 +50,7 @@ export const lx = (lang, value) => esc(local(lang, value));
 export const checked = value => value ? ' checked' : '';
 export const selected = value => value ? ' selected' : '';
 export const placeLink = id => '#/place/' + encodeURIComponent(id);
+export const planLink = id => '#/plan/' + encodeURIComponent(id);
 export const editLink = id => '#/edit/' + encodeURIComponent(id);
 export const logo = () => '<span class="brand-symbol">' + icon('logo', 23) + '</span><span>Access<span class="accent">Hub</span></span>';
 export const iconButton = (action, name, label, extra = '') => '<button type="button" class="icon-button" data-action="' + action + '" aria-label="' + esc(label) + '" title="' + esc(label) + '" ' + extra + '>' + icon(name, 19) + '</button>';

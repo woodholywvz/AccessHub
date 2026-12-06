@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { demos } from '../public/demo.mjs';
 import { findRoute, hasNeeds } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces, searchPublishedPlaces } from './catalog.mjs';
+import { planQr, planQrDownloadHeaders } from './plan-qr.mjs';
 import { fail, plain, preferences, image, imageBytes, publication } from './validation.mjs';
 import { planImagePath, planImages } from './plan-images.mjs';
 import { demoAccess, isDemoMode } from './demo-access.mjs';
@@ -337,6 +338,20 @@ async function api(req, res, url) {
       return { ...place, features: data.features, hasPlan: !!plan, routeFit, activeCount: active.length };
     });
     return json(res, { items, more: search.more });
+  }
+  const planCode = /^\/api\/place\/(\d{4,22})\/plan-qr$/.exec(path);
+  if (method === 'GET' && planCode) {
+    const id = planCode[1];
+    const record = published(id);
+    if (!record) fail('noPlan', 404);
+    if (!canManagePlace(record, user)) fail('forbidden', 403);
+    const base = process.env.APP_ORIGIN || 'http://' + req.headers.host;
+    const qr = planQr(base, id);
+    if (url.searchParams.get('download') === '1') {
+      res.writeHead(200, planQrDownloadHeaders(id));
+      return res.end(qr.svg);
+    }
+    return json(res, qr);
   }
   const planImage = /^\/api\/place\/(\d{4,22})\/(nodes|edges)\/([\w-]{1,64})\/photo$/.exec(path);
   if (method === 'GET' && planImage) return planPhoto(res, ...planImage.slice(1));

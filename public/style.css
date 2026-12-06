@@ -92,6 +92,7 @@ img { display: block; max-width: 100%; }
 main.shell { padding-top: 28px; min-height: calc(100svh - 196px); }
 .top { background: var(--surface); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
 .top-inner { min-height: 72px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; }
+.compact-top .top-inner { grid-template-columns: minmax(0,1fr) auto; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 800; line-height: 1; letter-spacing: -.06em; width: fit-content; white-space: nowrap; }
 .brand-symbol { width: 37px; height: 37px; border-radius: 12px; display: grid; place-items: center; color: #effff9; background: linear-gradient(140deg,#159987,#096456); box-shadow: 0 6px 14px -7px #087466; }
 .accent { color: var(--accent); }
@@ -310,6 +311,13 @@ button.plan-corner { pointer-events: auto; }
 .dialog::backdrop { background: #061321aa; }
 .dialog h2 { margin-right: 40px; }
 .dialog p { margin-top: 7px; color: var(--sub); }
+.qr-poster { text-align: center; padding: 14px 10px 8px; }
+.qr-poster img { display: block; width: min(232px, 100%); height: auto; margin: 8px auto 0; background: #fff; }
+.qr-print-url { display: none; }
+.qr-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-block: 8px; }
+.qr-link label { display: block; font-weight: 750; margin-bottom: 4px; }
+.qr-link input { width: 100%; }
+.qr-link [role="status"]:empty { display: none; }
 .dialog form { margin-top: 15px; }
 .modal-close { position: absolute; top: 12px; right: 12px; }
 .dialog > .text-button { margin-top: 8px; }
@@ -532,6 +540,9 @@ main.shell { padding-top: 23px; }
 .place-toolbar .text-back { margin: 0; }
 .place-summary { grid-template-columns: minmax(0,1fr) auto; padding: 18px; border-radius: 11px; }
 .place-summary h1 { margin: 5px 0; }
+.public-plan-heading { margin-bottom: 14px; }
+.public-plan-heading p { margin-top: 5px; }
+.public-plan-details { margin-block: 16px 28px; }
 .place-summary .address { font-size: .94rem; }
 .place-quick-actions { display: grid; gap: 6px; justify-items: end; }
 .place-jumps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -561,4 +572,18 @@ main.shell { padding-top: 23px; }
   .visit-panel { padding: 12px; }
   .plan-layout.guiding .route-card { grid-row: 1; }
   .route-guide .button.primary { width: 100%; }
+}
+
+@media print {
+  body:has([data-plan-qr-modal][open]) { background: #fff; overflow: visible; }
+  body:has([data-plan-qr-modal][open]) > :not([data-plan-qr-modal]) { display: none; }
+  .dialog[data-plan-qr-modal][open] { position: static; margin: 0; padding: 0; width: 100%; max-width: none; max-height: none;
+    overflow: visible; color: #000; background: #fff; border: 0; box-shadow: none; }
+  .dialog[data-plan-qr-modal]::backdrop { display: none; }
+  .dialog[data-plan-qr-modal] > :not(.qr-poster) { display: none; }
+  .qr-poster { break-inside: avoid; }
+  .qr-poster h3 { font-size: 24pt; }
+  .qr-poster p { color: #000; font-size: 15pt; }
+  .qr-poster img { width: min(100%, 105mm); }
+  .qr-poster .qr-print-url { display: block; font-size: 12pt; overflow-wrap: anywhere; }
 }

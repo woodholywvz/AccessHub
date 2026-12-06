@@ -135,6 +135,25 @@ function organizationCode({ lang, modal }) {
     '</button><p data-code-status role="status"></p></div></form>';
 }
 
+function planQrDialog(lang, { place, qr, error }) {
+  const heading = '<h2 id="modal-title">' + tx(lang, 'planQr') + '</h2>';
+  if (error) return heading + '<p role="alert">' + tx(lang, error) + '</p>';
+  if (!qr) return heading + '<p role="status">' + tx(lang, 'loading') + '</p>';
+  const image = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr.svg);
+  const download = '/api/place/' + encodeURIComponent(place.id) + '/plan-qr?download=1';
+  return heading + '<div class="qr-poster"><h3>' + lx(lang, place.title) + '</h3>' +
+    (place.address ? '<p>' + lx(lang, place.address) + '</p>' : '') + '<p>' + tx(lang, 'scanFloorPlan') + '</p>' +
+    '<img src="' + esc(image) + '" width="232" height="232" alt="' + tx(lang, 'planQr') + '">' +
+    '<p class="qr-print-url">' + esc(qr.url) + '</p></div>' +
+    '<div class="qr-actions"><a class="button secondary" href="' + download + '">' +
+      tx(lang, 'downloadQr') + '</a><button type="button" class="button primary" data-action="print-plan-qr">' + tx(lang, 'printQr') + '</button></div>' +
+    '<div class="qr-link"><label for="public-plan-url">' + tx(lang, 'publicPlanLink') + '</label><input id="public-plan-url" type="url" value="' +
+    esc(qr.url) + '" readonly data-plan-qr-link><div class="qr-actions">' +
+    '<button type="button" class="button secondary" data-action="copy-plan-link">' + tx(lang, 'copyPlanLink') + '</button>' +
+    '<a class="button secondary" href="' + esc(qr.url) + '" target="_blank" rel="noopener">' + tx(lang, 'openPublicPlan') + '</a></div>' +
+    '<p data-qr-status role="status"></p></div>';
+}
+
 export function modalBody(state) {
   const { lang, modal } = state;
   const close = '<button type="button" class="icon-button modal-close" data-action="modal-close" aria-label="' + tx(lang, 'close') + '">' + icon('close', 20) + '</button>';
@@ -142,7 +161,8 @@ export function modalBody(state) {
     ? '<h2 id="modal-title">' + tx(lang, 'about') + '</h2><p>' + tx(lang, 'aboutText') + '</p>'
     : modal.type === 'report' ? report(state)
       : modal.type === 'issue-claim-code' ? organizationCode(state)
-        : modal.type === 'plan-photo' ? '<h2 id="modal-title">' + esc(modal.title) + '</h2><img class="plan-photo-full" src="' +
+        : modal.type === 'plan-qr' ? planQrDialog(lang, modal)
+          : modal.type === 'plan-photo' ? '<h2 id="modal-title">' + esc(modal.title) + '</h2><img class="plan-photo-full" src="' +
           esc(modal.photo) + '" alt="' + esc(modal.title) + '">' : auth(state);
   return close + content;
 }
