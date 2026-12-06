@@ -64,7 +64,8 @@ function mapCard(state, places) {
     '<div class="map-placeholder"><span class="map-placeholder-icon">' + icon('map', 26) + '</span><p class="map-status" role="status">' +
     tx(lang, 'mapLoading') + '</p><a class="map-external" href="https://2gis.kz/' + esc(state.city) +
     '" target="_blank" rel="noopener" hidden>' + tx(lang, 'open2GIS') + '</a></div><div class="map-slot" data-map-slot></div><div class="map-controls">' + controls +
-    '</div><button type="button" class="button secondary map-search" data-action="search-area">' + icon('search', 17) + tx(lang, 'searchHere') + '</button>' +
+    '</div>' + (state.filter === 'plan' ? '' : '<button type="button" class="button secondary map-search" data-action="search-area">' +
+    icon('search', 17) + tx(lang, 'searchHere') + '</button>') +
     selection(lang, places.find(place => place.id === state.mapSelection)) + '</div></section>';
 }
 
@@ -97,15 +98,15 @@ function quickSearch(state) {
 function emptyResults(state) {
   const { lang, filter } = state;
   const filtered = filter !== 'all';
-  return '<div class="catalog-empty"><strong>' + tx(lang, filtered ? 'noFiltered' : 'empty') + '</strong><p>' +
-    tx(lang, filtered ? 'noFilteredText' : 'emptyText') + '</p>' +
+  return '<div class="catalog-empty"><strong>' + tx(lang, filter === 'plan' ? 'noCityPlans' : filtered ? 'noFiltered' : 'empty') + '</strong><p>' +
+    tx(lang, filter === 'plan' ? state.query ? 'noMatchingPlans' : 'noCityPlansText' : filtered ? 'noFilteredText' : 'emptyText') + '</p>' +
     (filtered ? '<button class="text-button" data-action="filter" data-value="all">' + tx(lang, 'all') + '</button>' : '') + '</div>';
 }
 
 export function discover(state) {
   const { lang, query, search, pane, bookmarks } = state;
   const places = discoveryPlaces(state);
-  const section = query ? 'results' : state.area ? 'inThisArea' : 'aroundCity';
+  const section = state.filter === 'plan' ? 'cityPlans' : query ? 'results' : state.area ? 'inThisArea' : 'aroundCity';
   const tabs = [['list', 'listView', 'layers'], ['map', 'map', 'map']];
   return '<section class="workspace" data-pane="' + pane + '"><div class="workspace-heading"><div><h1>' + tx(lang, 'nearby') +
     '</h1><p>' + tx(lang, 'nearbyText') + '</p></div><div class="workspace-switch" aria-label="' + tx(lang, 'viewMode') + '">' +

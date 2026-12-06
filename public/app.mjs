@@ -347,7 +347,8 @@ async function runSearch(type, q, append) {
   const page = append ? list.page + 1 : 1;
   const params = new URLSearchParams({ q, city: state.city, lang: state.lang, page });
   if (type === 'inside') params.set('building', state.id);
-  if (type === 'search' && state.area) params.set('center', state.area);
+  if (type === 'search' && state.filter === 'plan') params.set('plans', '1');
+  else if (type === 'search' && state.area) params.set('center', state.area);
   if (!append && type === 'search') app.querySelector('.catalog-results')?.scrollTo(0, 0);
   const request = list.request = {};
   list.loading = true;
@@ -755,7 +756,7 @@ async function action(name, button) {
         window.top.location.href = '/signout-with-chatgpt?return_to=%2F';
         break;
       }
-      state.filter = 'all';
+      if (state.filter !== 'plan') state.filter = 'all';
       render();
       break;
     }
@@ -824,10 +825,13 @@ async function action(name, button) {
       render();
       focusSection('route-panel');
       break;
-    case 'filter':
+    case 'filter': {
+      const changesScope = (state.filter === 'plan') !== (data.value === 'plan');
       state.filter = data.value;
-      render();
+      if (changesScope) await submitCatalog(state.query, { rememberQuery: false });
+      else render();
       break;
+    }
     case 'more': await runSearch('search', state.query, true); break;
     case 'inside-more': await runSearch('inside', state.inside.q, true); break;
     case 'floor': state.detail.floor = data.value; render(); break;

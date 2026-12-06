@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
-import { areaPoint, catalogId, getPlace, searchPlaces } from './catalog.mjs';
+import { areaPoint, catalogId, getPlace, searchPlaces, searchPublishedPlaces } from './catalog.mjs';
 import { fail, plain, preferences, image, imageBytes, publication } from './validation.mjs';
 import { planImagePath, planImages } from './plan-images.mjs';
 import { demoAccess, isDemoMode } from './demo-access.mjs';
@@ -319,10 +319,13 @@ async function api(req, res, url) {
     const building = url.searchParams.get('building') || '';
     if (building && !catalogId(building)) fail('badRequest');
     if (q.length === 1 && !building) return json(res, { items: [], more: false });
-    const search = await searchPlaces({
+    const args = {
       q, building, lang, city: url.searchParams.get('city'), center: areaPoint(url.searchParams.get('center')),
       page: Math.max(1, Math.min(1_000_000, Math.floor(Number(url.searchParams.get('page')) || 1)))
-    });
+    };
+    const search = !building && url.searchParams.get('plans') === '1'
+      ? await searchPublishedPlaces(db.prepare('SELECT place_id FROM publications ORDER BY place_id').all().map(row => row.place_id), args)
+      : await searchPlaces(args);
     const profile = user && JSON.parse(user.needs);
     const items = search.items.map(place => {
       const data = placeData(place, user, false, false);

@@ -109,3 +109,21 @@ export async function getPlace(id, lang, key = process.env.DGIS_PLACES_KEY) {
   const item = result.items.find(item => ['building', 'branch'].includes(item.type));
   return item ? normalize(item) : null;
 }
+
+export async function searchPublishedPlaces(ids, { q, city, lang, page, key }, loadPlace = getPlace) {
+  const selectedCity = Object.hasOwn(cities, city) ? city : 'almaty';
+  const normalizeText = value => value.toLowerCase().replaceAll('ё', 'е');
+  const words = normalizeText(q).split(/\s+/).filter(Boolean);
+  const offset = (page - 1) * 10;
+  if (offset >= ids.length) return { items: [], more: false };
+  const matches = [];
+  for (let i = 0; i < ids.length && matches.length <= offset + 10; i += 8) {
+    const places = await Promise.all(ids.slice(i, i + 8).map(id => loadPlace(id, lang, key)));
+    for (const place of places) {
+      if (place?.citySlug !== selectedCity) continue;
+      const description = normalizeText([place.title, place.subtitle, place.address, place.buildingName].join(' '));
+      if (words.every(word => description.includes(word))) matches.push(place);
+    }
+  }
+  return { items: matches.slice(offset, offset + 10), more: matches.length > offset + 10 };
+}

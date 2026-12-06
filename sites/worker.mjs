@@ -1,7 +1,7 @@
 import assets from 'accesshub-assets';
 import { demos } from '../public/demo.mjs';
 import { findRoute, needs } from '../public/routing.mjs';
-import { areaPoint, catalogId, getPlace, searchPlaces } from '../server/catalog.mjs';
+import { areaPoint, catalogId, getPlace, searchPlaces, searchPublishedPlaces } from '../server/catalog.mjs';
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
 import { grantAdmin } from '../server/admin.mjs';
 import { issueOrganizationCode, verifyOrganizationCode } from '../server/organization-claims.mjs';
@@ -135,7 +135,10 @@ async function placeData(place, env, user, forEditor) {
 }
 
 async function catalogSearch(env, args, user) {
-  const result = await searchPlaces({ ...args, key: keyFor(env) });
+  const options = { ...args, key: keyFor(env) };
+  const result = args.plans
+    ? await searchPublishedPlaces((await all(env, 'SELECT place_id FROM publications ORDER BY place_id')).map(row => row.place_id), options)
+    : await searchPlaces(options);
   if (!result.items.length) return result;
   const ids = [...new Set(result.items.flatMap(item => [item.id, item.buildingId].filter(Boolean)))];
   const slots = ids.map(() => '?').join(',');
@@ -313,7 +316,8 @@ async function api(request, env, context, url) {
     if (building && !catalogId(building)) fail('badRequest');
     if (q.length === 1 && !building) return json({ items: [], more: false });
     const page = Math.max(1, Math.min(1_000_000, Math.floor(Number(query.get('page')) || 1)));
-    return json(await catalogSearch(env, { q, lang, building, page, city: query.get('city'), center: areaPoint(query.get('center')) }, user));
+    return json(await catalogSearch(env, { q, lang, building, page, city: query.get('city'),
+      plans: !building && query.get('plans') === '1', center: areaPoint(query.get('center')) }, user));
   }
 
   const segments = path.split('/');
