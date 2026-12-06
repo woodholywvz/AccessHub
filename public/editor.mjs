@@ -117,6 +117,7 @@ function passageEditor(lang, draft) {
   const edges = plan.edges.filter(edge => !edge.elevatorId && (ids.has(edge.from) || ids.has(edge.to)));
   const current = edges.find(edge => edge.id === editor.focusId);
   const canTrace = current && ids.has(current.from) && ids.has(current.to);
+  const ramp = current?.kind === 'ramp';
   const typeOptions = kinds.map(kind => '<option value="' + kind + '"' + selected(current?.kind === kind) + '>' + tx(lang, kind) + '</option>').join('');
   const form = '<form class="editor-properties" data-form="editor-passage">' + (current ?
     '<p><strong>' + esc(edgeName({ plan }, current, lang)) + '</strong></p>' :
@@ -124,7 +125,10 @@ function passageEditor(lang, draft) {
     nodeSelect(lang, plan, 'to', 'to', editor.to, editor.from) + '</div>') +
     '<label><span>' + tx(lang, 'kind') + '</span><select name="kind" aria-label="' + tx(lang, 'kind') + '">' + typeOptions + '</select></label><div class="field-grid">' +
     numberField(lang, 'width', 'width', current?.width, 20, 1000) + numberField(lang, 'length', 'length', current?.length, 1, 2000, 'any') +
-    '</div>' + checks(lang, current || {}, ['handrails', 'tactile']) + (current ? editorPhotoField(lang, 'edges', current) : '') +
+    '</div><label data-editor-ramp' + (ramp ? '' : ' hidden') + '><span>' + tx(lang, 'rampSlope') +
+    '</span><input type="number" name="slope" min="0" max="100" step="any" inputmode="decimal" value="' + esc(current?.slope ?? '') +
+    '" aria-describedby="editor-ramp-hint"' + (ramp ? '' : ' disabled') + '><small id="editor-ramp-hint">' + tx(lang, 'rampMeasureHint') + '</small></label>' +
+    checks(lang, current || {}, ['handrails', 'tactile']) + (current ? editorPhotoField(lang, 'edges', current) : '') +
     errorSlot() + '<div class="guide-actions">' +
     '<button class="button primary"' + (!current && plan.edges.length >= 300 ? ' disabled' : '') + '>' +
     tx(lang, current ? 'applyEditorEdit' : 'addPassage') + '</button>' +

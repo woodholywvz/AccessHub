@@ -1,4 +1,4 @@
-import { features, needs, kinds } from '../public/routing.mjs';
+import { features, needs, kinds, validRampSlope } from '../public/routing.mjs';
 import { maxPlanVertices, validRoomContour } from '../public/plan-geometry.mjs';
 
 export function fail(code, status = 400) {
@@ -18,7 +18,9 @@ export function validEmail(value) {
 export function preferences(value) {
   const width = Number(value?.width || 0);
   if (!Number.isInteger(width) || (width !== 0 && (width < 40 || width > 300))) fail('badWidth');
-  return Object.fromEntries([['width', width], ...needs.map(key => [key, value?.[key] === true])]);
+  const maxRampSlope = value?.maxRampSlope ?? null;
+  if (maxRampSlope !== null && !validRampSlope(maxRampSlope)) fail('badRampSlope');
+  return Object.fromEntries([['width', width], ['maxRampSlope', maxRampSlope], ...needs.map(key => [key, value?.[key] === true])]);
 }
 
 export function image(value, required = false) {
@@ -109,11 +111,13 @@ export function publication(value) {
     id: identifier(edge?.id), from: identifier(edge.from), to: identifier(edge.to),
     width: Number(edge.width), length: Number(edge.length), kind: edge.kind,
     handrails: edge.handrails === true, tactile: edge.tactile === true, photo: image(edge.photo),
+    ...(edge.slope == null ? {} : { slope: edge.slope }),
     ...(edge.elevatorId === undefined ? {} : { elevatorId: identifier(edge.elevatorId), elevatorName: plain(edge.elevatorName, 70) }),
     ...(edge.waypoints === undefined ? {} : { waypoints: planPositions(edge.waypoints) })
   }));
   unique(edges);
   if (edges.some(edge => edge.from === edge.to || !nodeIds.has(edge.from) || !nodeIds.has(edge.to)
+    || edge.slope !== undefined && (edge.kind !== 'ramp' || !validRampSlope(edge.slope))
     || edge.waypoints?.length && nodeFloors.get(edge.from) !== nodeFloors.get(edge.to)
     || !Number.isInteger(edge.width) || edge.width < 20 || edge.width > 1000
     || !Number.isFinite(edge.length) || edge.length < 1 || edge.length > 2000 || !kinds.includes(edge.kind))) fail('badPlan');

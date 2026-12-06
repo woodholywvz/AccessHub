@@ -1,4 +1,4 @@
-import { blockedByElevators, emptyNeeds, explainNoRoute, findRoute, hasNeeds, needs, nodeName, routeLegs } from './routing.mjs';
+import { blockedByElevators, emptyNeeds, explainNoRoute, findRoute, hasNeeds, needs, nodeName, routeLegs, validRampSlope } from './routing.mjs';
 import { t } from './i18n.mjs';
 import { esc, tx, lx, icon, iconButton, selected, placeLink, editLink, featureTags, notice } from './ui.mjs';
 import { placeCard } from './discover.mjs';
@@ -171,13 +171,15 @@ function routeGuide(lang, plan, detail, route) {
 }
 
 const formatDistance = (lang, length) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(length) + ' ' + tx(lang, 'meter');
+const formatSlope = (lang, slope) => new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }).format(slope) + '%';
 
 function legDescription(lang, plan, { from, to, edge, length }) {
   const floor = id => lx(lang, plan.floors.find(item => item.id === id)?.label);
   if (edge.kind === 'elevator' && from.floor !== to.floor) {
     return esc(nodeName({ name: edge.elevatorName }, lang) || t(lang, 'elevator')) + ' · ' + floor(from.floor) + ' → ' + floor(to.floor);
   }
-  return [plan.floors.length > 1 ? floor(to.floor) : '', tx(lang, edge.kind), formatDistance(lang, length)].filter(Boolean).join(' · ');
+  const slope = edge.kind === 'ramp' ? validRampSlope(edge.slope) ? tx(lang, 'slopeLabel') + ' ' + formatSlope(lang, edge.slope) : tx(lang, 'slopeUnknown') : '';
+  return [plan.floors.length > 1 ? floor(to.floor) : '', tx(lang, edge.kind), slope, formatDistance(lang, length)].filter(Boolean).join(' · ');
 }
 
 function planSection(lang, place, detail, profile, views) {
@@ -191,15 +193,20 @@ function planSection(lang, place, detail, profile, views) {
     (plan.floors.length > 1 ? ' · ' + lx(lang, plan.floors.find(item => item.id === node.floor)?.label) : '') + '</option>').join('');
   const prefs = hasNeeds(profile) ?
     '<div class="tags route-needs">' + (profile.width ? '<span class="tag">≥ ' + profile.width + ' ' + tx(lang, 'centimeters') + '</span>' : '') +
+    (validRampSlope(profile.maxRampSlope) ? '<span class="tag">' + tx(lang, 'slopeLabel') + ' ≤ ' + formatSlope(lang, profile.maxRampSlope) + '</span>' : '') +
     featureTags(lang, needs.filter(key => profile[key])) + '</div>' : '';
   const guiding = !!detail.guide;
   const from = detail.guide?.at || detail.from;
   const ready = !!(from && detail.to);
   const legs = routeLegs(route);
+  const ramps = route?.segments.filter(edge => edge.kind === 'ramp') || [];
+  const measured = ramps.filter(edge => validRampSlope(edge.slope));
+  const rampSummary = !ramps.length ? '' : measured.length === ramps.length
+    ? tx(lang, 'steepestRamp') + ' · ' + formatSlope(lang, Math.max(...measured.map(edge => edge.slope))) : tx(lang, 'routeSlopeUnknown');
   const info = route ? '<div class="route-result"><span class="distance-label">' + tx(lang, guiding ? 'remainingDistance' : 'duration') +
     '</span><strong class="distance">' + formatDistance(lang, route.distance) +
     '</strong><p>' + tx(lang, 'narrowestPassage') + ' · ' + Math.min(...route.segments.map(segment => segment.width)) +
-    ' ' + tx(lang, 'centimeters') + '</p>' +
+    ' ' + tx(lang, 'centimeters') + '</p>' + (rampSummary ? '<p>' + rampSummary + '</p>' : '') +
     '<details class="route-steps"><summary>' + tx(lang, 'routeSteps') + '</summary><ol class="steps">' + [{ to: route.points[0] }, ...legs].map(leg => {
       const node = leg.to;
       const description = leg.edge ? legDescription(lang, plan, leg) : plan.floors.length > 1 ? lx(lang, plan.floors.find(item => item.id === node.floor)?.label) : '';
@@ -252,6 +259,11 @@ function insideSection(lang, place, inside) {
 
 export function edgeName(place, edge, lang) {
   const points = place.plan?.nodes || [];
+  if (edge.kind === 'ramp') {
+    const endpoints = [edge.from, edge.to].map(id => nodeName(points.find(node => node.id === id), lang)).filter(Boolean).join(' → ');
+    const slope = validRampSlope(edge.slope) ? t(lang, 'slopeLabel') + ' ' + formatSlope(lang, edge.slope) : t(lang, 'slopeUnknown');
+    return endpoints + ' · ' + slope;
+  }
   const liftName = nodeName({ name: edge.elevatorName }, lang);
   if (liftName) {
     const floorName = id => {
@@ -306,6 +318,8 @@ function visitInfo(lang, place, profile) {
   const personal = hasNeeds(profile) ? '<div class="visit-check"><h3>' + tx(lang, 'visitCheck') + '</h3><dl>' +
     (profile.width ? '<dt>' + tx(lang, 'minWidth') + ' · ' + profile.width + ' ' + tx(lang, 'centimeters') + '</dt><dd>' +
       tx(lang, place.plan?.edges?.length ? 'visitCheckWidth' : 'visitUnknown') + '</dd>' : '') +
+    (validRampSlope(profile.maxRampSlope) ? '<dt>' + tx(lang, 'slopeLabel') + ' ≤ ' + formatSlope(lang, profile.maxRampSlope) + '</dt><dd>' +
+      tx(lang, place.plan?.edges?.length ? 'visitCheckSlope' : 'visitUnknown') + '</dd>' : '') +
     needs.filter(key => profile[key]).map(key => '<dt>' + tx(lang, key) + '</dt><dd>' +
       (sources.filter(([values]) => values.includes(key)).map(([, source]) => tx(lang, source)).join(' · ') || tx(lang, 'visitUnknown')) +
       '</dd>').join('') + '</dl></div>' : '';

@@ -6,7 +6,7 @@ import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { demos } from '../public/demo.mjs';
-import { findRoute, needs } from '../public/routing.mjs';
+import { findRoute, hasNeeds } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces, searchPublishedPlaces } from './catalog.mjs';
 import { fail, plain, preferences, image, imageBytes, publication } from './validation.mjs';
 import { planImagePath, planImages } from './plan-images.mjs';
@@ -332,7 +332,7 @@ async function api(req, res, url) {
       const plan = data.plan;
       const active = db.prepare("SELECT edge_id FROM reports WHERE place_id = ? AND status = 'active'").all(data.planScope || place.id);
       const blocked = new Set(active.map(row => row.edge_id));
-      const routeFit = !!plan && !!profile && (!profile.width && !needs.some(key => profile[key]) ||
+      const routeFit = !!plan && !!profile && (!hasNeeds(profile) ||
         plan.nodes.slice(1).some(node => findRoute(plan, plan.nodes[0].id, node.id, profile, blocked)));
       return { ...place, features: data.features, hasPlan: !!plan, routeFit, activeCount: active.length };
     });

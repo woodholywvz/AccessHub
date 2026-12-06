@@ -328,6 +328,10 @@ button.plan-corner { pointer-events: auto; }
 .password-field .text-button { font-size: .8rem; flex: 0 0 auto; min-height: 44px; }
 form:not(.search-form) { display: grid; gap: 10px; justify-items: start; }
 form:not(.search-form) > :is(label,fieldset,.field-grid,.feature-checks) { width: 100%; }
+.ramp-limit { min-width: 0; }
+.ramp-limit-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 5px; }
+.ramp-limit-controls input { width: 6rem; }
+.ramp-limit-controls .chip { min-height: 44px; }
 label:has(> :is(input:not([type=checkbox],[type=radio]),textarea,select)):not(.city-select,.language-control) { display: grid; gap: 4px; min-width: 0; }
 label > span:first-child, legend { color: var(--text); font-size: .86rem; font-weight: 800; }
 label small { color: var(--sub); font-size: .76rem; }

@@ -71,3 +71,22 @@ test('one ride skips intermediate stops and a confirmed outage closes every leg 
   assert.equal(findRoute(plan, 'main-lift-2', 'event-room', profile, blocked), null);
   assert.equal(findRoute(plan, 'entry', 'event-room', { ...profile, width: 105 }, blocked), null);
 });
+
+test('routes through the shortest ramp within a personal slope limit', () => {
+  const plan = demos[0].plan;
+  assert.equal(findRoute(plan, 'entry', 'desk', { maxRampSlope: 10 }).segments[0].id, 'entrance-ramp');
+  assert.equal(findRoute(plan, 'entry', 'desk', { maxRampSlope: 5 }).segments[0].id, 'gentle-entrance-ramp');
+  assert.equal(findRoute(plan, 'entry', 'desk', { maxRampSlope: 4 }).segments[0].slope, 4);
+  assert.equal(explainNoRoute(plan, 'entry', 'desk', { maxRampSlope: 0 }), 'routeSlopeLimit');
+  assert.equal(findRoute(plan, 'entry', 'exit', { maxRampSlope: 10 }), null);
+  const closed = new Set(['gentle-entrance-ramp']);
+  assert.equal(explainNoRoute(plan, 'entry', 'desk', { maxRampSlope: 5 }, closed), 'routeBlocked');
+});
+
+test('legacy ramps with no measurement stay routable when no limit is selected', () => {
+  const plan = structuredClone(demoPlan);
+  delete plan.edges[0].slope;
+  assert.ok(findRoute(plan, 'entry', 'desk', { stepFree: true }));
+  assert.equal(findRoute(plan, 'entry', 'desk', { maxRampSlope: 10 }), null);
+  assert.equal(explainNoRoute(plan, 'entry', 'desk', { maxRampSlope: 10 }), 'routeSlopeLimit');
+});

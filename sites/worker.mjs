@@ -1,6 +1,6 @@
 import assets from 'accesshub-assets';
 import { demos } from '../public/demo.mjs';
-import { findRoute, needs } from '../public/routing.mjs';
+import { findRoute, hasNeeds } from '../public/routing.mjs';
 import { areaPoint, catalogId, getPlace, searchPlaces, searchPublishedPlaces } from '../server/catalog.mjs';
 import { fail, plain, preferences, imageBytes, publication } from '../server/validation.mjs';
 import { grantAdmin } from '../server/admin.mjs';
@@ -152,14 +152,14 @@ async function catalogSearch(env, args, user) {
     active.set(block.id, (active.get(block.id) || 0) + 1);
   }
   const profile = user?.needs;
-  const hasNeeds = profile && (profile.width || needs.some(key => profile[key]));
+  const checkNeeds = profile && hasNeeds(profile);
   return {
     more: result.more,
     items: result.items.map(place => {
       const scope = lookup.has(place.id) || !lookup.has(place.buildingId) ? place.id : place.buildingId;
       const data = lookup.get(scope);
       const plan = data?.plan;
-      const routeFit = !!plan && !!profile && (!hasNeeds ||
+      const routeFit = !!plan && !!profile && (!checkNeeds ||
         plan.nodes.slice(1).some(node => findRoute(plan, plan.nodes[0].id, node.id, profile, blocked.get(scope))));
       return { ...place, features: data?.features || [], hasPlan: !!plan, routeFit, activeCount: active.get(scope) || 0 };
     })

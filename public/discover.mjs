@@ -1,13 +1,13 @@
 import { demos } from './demo.mjs';
 import { t } from './i18n.mjs';
-import { needs } from './routing.mjs';
+import { hasNeeds, needs } from './routing.mjs';
 import { esc, tx, lx, icon, iconButton, placeLink, selected, notice } from './ui.mjs';
 
 export const cities = {
   almaty: [76.946, 43.245], astana: [71.430, 51.142], shymkent: [69.596, 42.319]
 };
 const categories = { clinics: 'поликлиника', pharmacies: 'аптека', malls: 'торговый центр' };
-export const hasPreferences = profile => !!profile && (!!profile.width || needs.some(key => profile[key]));
+export const hasPreferences = profile => !!profile && hasNeeds(profile);
 
 function matchesNeeds(place, profile) {
   if (!hasPreferences(profile)) return false;

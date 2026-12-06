@@ -1,4 +1,4 @@
-const cacheName = 'accesshub-shell-v13';
+const cacheName = 'accesshub-shell-v14';
 const shell = [
   '/', '/style.css', '/app.mjs', '/i18n.mjs', '/ui.mjs', '/demo.mjs', '/routing.mjs',
   '/discover.mjs', '/city-map.mjs', '/place.mjs', '/account.mjs', '/editor.mjs', '/plan-geometry.mjs',

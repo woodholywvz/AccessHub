@@ -1,12 +1,12 @@
 import { demos } from './demo.mjs';
 import { languages, t } from './i18n.mjs';
-import { emptyNeeds, needs, nodeName, routeLegs } from './routing.mjs';
+import { emptyNeeds, needs, nodeName, routeLegs, validRampSlope } from './routing.mjs';
 import { discover, discoveryPlaces, savedPlaces, cities } from './discover.mjs';
 import { CityMap } from './city-map.mjs';
 import { edgeName, planPointPhotoMarker, routeFor, showPlace } from './place.mjs';
 import { showEditor, draftFor, starter, newId, checkpoint, undoPlan, editorPhotoField, selectedPointPhoto, elevatorSegments, elevatorStops } from './editor.mjs';
 import { contourBounds, maxPlanVertices, roomContour, svgPlanPoints, validRoomContour } from './plan-geometry.mjs';
-import { checks, profilePage, modalBody } from './account.mjs';
+import { checks, profilePage, modalBody, rampLimitField } from './account.mjs';
 import { tx, esc, icon, iconButton, logo, api, errorSlot, fileData, planPhotoData, selected, notice, placeLink, setDemoRequestView } from './ui.mjs';
 
 const app = document.querySelector('#app');
@@ -31,7 +31,8 @@ function readRequirements() {
   try {
     const saved = JSON.parse(stored('visit-requirements', '{}'));
     const width = Number.isInteger(saved?.width) && saved.width >= 40 && saved.width <= 300 ? saved.width : 0;
-    return Object.fromEntries([['width', width], ...needs.map(key => [key, saved?.[key] === true])]);
+    const maxRampSlope = validRampSlope(saved?.maxRampSlope) ? saved.maxRampSlope : null;
+    return Object.fromEntries([['width', width], ['maxRampSlope', maxRampSlope], ...needs.map(key => [key, saved?.[key] === true])]);
   } catch { return emptyNeeds; }
 }
 const savedLang = stored('lang', 'ru');
@@ -239,7 +240,7 @@ function requirementForm(lang) {
     tx(lang, state.user ? 'visitOverride' : 'guestRequirements') + '</p><form data-form="route-requirements">' +
     '<label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
     esc(profile.width || '') + '" aria-describedby="visit-width-hint"><small id="visit-width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
-    checks(lang, profile, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button>' +
+    rampLimitField(lang, profile, 'visit-ramp-hint') + checks(lang, profile, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button>' +
     (state.detail.requirements && state.user ? '<button class="text-button" type="button" data-action="route-use-profile">' +
     tx(lang, 'useProfileRequirements') + '</button>' : '') + '</form>';
 }
@@ -644,6 +645,7 @@ function applyEditorProperties(form) {
   if (kind === 'editor-passage') {
     const edge = plan.edges.find(item => item.id === editor.focusId);
     const changes = { kind: values.kind, width: Number(values.width), length: Number(values.length),
+      slope: values.kind === 'ramp' && values.slope ? Number(values.slope) : undefined,
       handrails: data.has('handrails'), tactile: data.has('tactile') };
     if (edge) {
       editPlanObject(draft, edge, changes);
@@ -858,6 +860,12 @@ async function action(name, button) {
       break;
     }
     case 'route-requirements': openModal('route-requirements'); break;
+    case 'ramp-preset': {
+      const input = button.form.elements.maxRampSlope;
+      input.value = data.value;
+      input.focus({ preventScroll: true });
+      break;
+    }
     case 'route-use-profile':
       updateGuide(() => { delete state.detail.requirements; });
       closeModal();
@@ -1057,6 +1065,10 @@ async function change(event) {
     const label = dialog.querySelector('[data-report-location]');
     label.hidden = !!target.value;
     label.querySelector('input').required = !target.value;
+  } else if (target.name === 'kind' && target.form?.dataset.form === 'editor-passage') {
+    const ramp = target.value === 'ramp';
+    target.form.querySelector('[data-editor-ramp]').hidden = !ramp;
+    target.form.elements.slope.disabled = !ramp;
   } else if (target.id === 'editor-floor') {
     state.draft.floor = target.value;
     state.draft.editor.geometry = null;
@@ -1126,6 +1138,15 @@ document.addEventListener('input', event => {
   }
 });
 
+function formRequirements(data) {
+  const width = Number(data.get('width') || 0);
+  const slope = data.get('maxRampSlope');
+  const maxRampSlope = slope ? Number(slope) : null;
+  if (!Number.isInteger(width) || (width !== 0 && (width < 40 || width > 300))) throw new Error('badWidth');
+  if (maxRampSlope !== null && !validRampSlope(maxRampSlope)) throw new Error('badRampSlope');
+  return Object.fromEntries([['width', width], ['maxRampSlope', maxRampSlope], ...needs.map(key => [key, data.has(key)])]);
+}
+
 async function submit(form) {
   const data = new FormData(form);
   const values = Object.fromEntries(data);
@@ -1155,8 +1176,7 @@ async function submit(form) {
   if (kind === 'search') return submitCatalog(values.q.trim());
   if (kind === 'inside') return runSearch(kind, values.q.trim(), false);
   if (kind === 'route-requirements') {
-    const profile = Object.fromEntries([['width', Number(values.width || 0)], ...needs.map(key => [key, data.has(key)])]);
-    if (!Number.isInteger(profile.width) || (profile.width !== 0 && (profile.width < 40 || profile.width > 300))) throw new Error('badWidth');
+    const profile = formRequirements(data);
     updateGuide(() => {
       if (state.user) state.detail.requirements = profile;
       else {
@@ -1199,7 +1219,7 @@ async function submit(form) {
     return;
   }
   if (kind === 'profile') {
-    const profile = Object.fromEntries([['width', Number(values.width || 0)], ...needs.map(key => [key, data.has(key)])]);
+    const profile = formRequirements(data);
     state.user = (await api('profile', 'PUT', { name: values.name, needs: profile })).user;
     render();
     alertUser('saved');

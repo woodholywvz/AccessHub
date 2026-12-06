@@ -1,11 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { publication } from '../server/validation.mjs';
+import { preferences, publication } from '../server/validation.mjs';
 import { checkpoint, draftFor, elevatorSegments, elevatorStops, selectedPointPhoto, undoPlan } from '../public/editor.mjs';
 import { planDiagram, planPointPhotoMarker } from '../public/place.mjs';
 import { demoAccess } from '../server/demo-access.mjs';
 
 const legacy = { floors: [{ id: 'floor', label: 'Floor one' }], nodes: [], edges: [] };
+
+test('validates published and personal ramp slopes while accepting unmeasured legacy ramps', () => {
+  const plan = { ...legacy, nodes: ['a', 'b'].map(id => ({ id, floor: 'floor', name: id, x: 25, y: 30 })), edges: [] };
+  const ramp = { id: 'ramp', from: 'a', to: 'b', kind: 'ramp', width: 100, length: 10 };
+  const save = edge => publication({ plan: { ...plan, edges: [edge] } }).plan.edges[0];
+  assert.equal(save(ramp).slope, undefined);
+  assert.equal(save({ ...ramp, slope: 7.5 }).slope, 7.5);
+  assert.throws(() => save({ ...ramp, slope: -1 }), /badPlan/);
+  assert.throws(() => save({ ...ramp, kind: 'corridor', slope: 5 }), /badPlan/);
+  assert.equal(preferences({}).maxRampSlope, null);
+  assert.equal(preferences({ maxRampSlope: 0 }).maxRampSlope, 0);
+  assert.throws(() => preferences({ maxRampSlope: 101 }), /badRampSlope/);
+});
 
 test('publishes named lift stops and keeps their link IDs when settings change', () => {
   const floors = ['one', 'two', 'three'].map(id => ({ id, label: id }));

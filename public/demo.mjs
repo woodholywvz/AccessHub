@@ -27,7 +27,7 @@ export const demoPlan = {
     node('exit', 89, 76, 'Запасной выход', 'Қосалқы шығу', 'Secondary exit')
   ],
   edges: [
-    edge('entrance-ramp', 'entry', 'hall', 130, 12, { kind: 'ramp' }),
+    edge('entrance-ramp', 'entry', 'hall', 130, 12, { kind: 'ramp', slope: 9 }),
     edge('main-hall', 'hall', 'main', 120, 10),
     edge('main-turn', 'main', 'turn', 115, 12, { waypoints: [{ x: 52, y: 44 }, { x: 69, y: 44 }] }),
     edge('side-hall', 'hall', 'side', 140, 19),
@@ -53,6 +53,8 @@ const libraryPlan = {
     lift('side-lift-1', 'f1', 78, 57, sideLift), lift('side-lift-3', 'f3', 78, 57, sideLift),
     { id: 'event-room', floor: 'f3', x: 50, y: 43, name: names('Зал мероприятий', 'Іс-шаралар залы', 'Events room') }],
   edges: [...demoPlan.edges,
+    edge('gentle-entrance-ramp', 'entry', 'hall', 130, 24, { kind: 'ramp', slope: 4,
+      waypoints: [{ x: 15, y: 85 }, { x: 33, y: 85 }, { x: 33, y: 80 }] }),
     edge('lobby-to-main-lift', 'hall', 'main-lift-1', 130, 9),
     edge('side-to-side-lift', 'side', 'side-lift-1', 125, 11),
     edge('lift-main-12', 'main-lift-1', 'main-lift-2', 110, 4, { kind: 'elevator', elevatorId: 'lift-main', elevatorName: mainLift }),
@@ -96,6 +98,7 @@ export const demos = [
   ...demoPlan, edges: demoPlan.edges.map(edge => ({
     ...edge,
     kind: edge.kind === 'ramp' && !place.features.includes('ramp') ? 'corridor' : edge.kind,
+    slope: place.features.includes('ramp') ? edge.slope : undefined,
     tactile: edge.tactile && place.features.includes('tactile'),
     handrails: edge.handrails && place.features.includes('handrails')
   }))

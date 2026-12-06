@@ -2,7 +2,8 @@ export const features = ['stepFree', 'ramp', 'handrails', 'tactile', 'elevator',
 export const needs = features.filter(feature => feature !== 'restroom');
 export const kinds = ['corridor', 'ramp', 'stairs', 'elevator'];
 export const emptyNeeds = Object.freeze({ width: 0 });
-export const hasNeeds = (profile = emptyNeeds) => !!profile.width || needs.some(key => profile[key]);
+export const validRampSlope = value => Number.isFinite(value) && value >= 0 && value <= 100;
+export const hasNeeds = (profile = emptyNeeds) => !!profile.width || validRampSlope(profile.maxRampSlope) || needs.some(key => profile[key]);
 
 export function nodeName(node, lang) {
   return typeof node?.name === 'object' ? node.name[lang] || node.name.ru : node?.name;
@@ -29,9 +30,12 @@ export function routeLegs(route) {
 }
 
 function usable(edge, from, to, profile, blocked) {
+  const limit = profile.maxRampSlope;
+  const checkRamp = validRampSlope(limit);
   return !blocked.has(edge.id)
     && (!profile.width || edge.width >= profile.width)
-    && (!(profile.stepFree || profile.ramp) || edge.kind !== 'stairs')
+    && (!(profile.stepFree || profile.ramp || checkRamp) || edge.kind !== 'stairs')
+    && (!checkRamp || edge.kind !== 'ramp' || validRampSlope(edge.slope) && edge.slope <= limit)
     && (!profile.elevator || from.floor === to.floor || edge.kind === 'elevator')
     && (!profile.handrails || edge.handrails)
     && (!profile.tactile || edge.tactile);
@@ -85,5 +89,6 @@ export function explainNoRoute(plan, from, to, profile = emptyNeeds, blocked = n
   if (blocked.size && findRoute(plan, from, to, profile)) return 'routeBlocked';
   if (blocked.size && !findRoute(plan, from, to, emptyNeeds, blocked)) return 'routeBlocked';
   if (profile.width && findRoute(plan, from, to, { ...profile, width: 0 }, blocked)) return 'routeTooNarrow';
+  if (validRampSlope(profile.maxRampSlope) && findRoute(plan, from, to, { ...profile, stepFree: true, maxRampSlope: null }, blocked)) return 'routeSlopeLimit';
   return 'routeConditions';
 }

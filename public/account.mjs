@@ -7,6 +7,15 @@ export function checks(lang, values, keys, prefix = '') {
     '"' + checked(Array.isArray(values) ? values.includes(key) : values?.[key]) + '><span>' + tx(lang, key) + '</span></label>').join('') + '</div>';
 }
 
+export function rampLimitField(lang, profile, id) {
+  return '<fieldset class="ramp-limit"><legend>' + tx(lang, 'maxRampSlope') + '</legend><div class="ramp-limit-controls">' +
+    '<input name="maxRampSlope" type="number" min="0" max="100" step="any" inputmode="decimal" value="' + esc(profile.maxRampSlope ?? '') +
+    '" aria-label="' + tx(lang, 'maxRampSlope') + '" aria-describedby="' + id + '">' +
+    '<button class="chip" type="button" data-action="ramp-preset" data-value="5">' + tx(lang, 'gentleRampPreset') + '</button>' +
+    '<button class="chip" type="button" data-action="ramp-preset" data-value="10">' + tx(lang, 'steeperRampPreset') + '</button></div>' +
+    '<small id="' + id + '">' + tx(lang, 'maxRampSlopeHint') + '</small></fieldset>';
+}
+
 const chatGPTSignIn = '/signin-with-chatgpt?return_to=%2F%23%2Fprofile';
 
 function chatGPTOption(lang, identity, role = '') {
@@ -60,6 +69,7 @@ export function profilePage(state) {
     '</p><label><span>' + tx(lang, organization ? 'orgName' : 'name') + '</span><input name="name" value="' + esc(user.name) +
     '" maxlength="90" required autocomplete="name"></label><label><span>' + tx(lang, 'minWidth') + '</span><input name="width" type="number" min="40" max="300" inputmode="numeric" value="' +
     esc(user.needs.width || '') + '" aria-label="' + tx(lang, 'minWidth') + '" aria-describedby="width-hint"><small id="width-hint">' + tx(lang, 'widthHint') + '</small></label>' +
+    rampLimitField(lang, user.needs, 'profile-ramp-hint') +
     checks(lang, user.needs, needs) + errorSlot() + '<button class="button primary">' + tx(lang, 'save') + '</button></form>' +
     (user.isAdmin ? adminPanel(lang, state.organizationCodes, state.demoMode) : '') + accountMethods(state) + (canManagePlaces ? '<section class="surface profile-org"><h2>' + tx(lang, 'orgAction') + '</h2><p>' + tx(lang, 'chooseOrgPlace') +
       '</p><a class="button secondary" href="#/map">' + icon('map', 18) + tx(lang, 'explore') + '</a></section>' : '') + '</div></div>';
